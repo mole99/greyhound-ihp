@@ -163,15 +163,33 @@ package soc_pkg;
         bit         _one;
     } jtag_idcode_t;
 
-    // JTAG IDCODE TODO
+    // JTAG IDCODE
     localparam bit [10:0] JtagGreyhoundManufacturer = 11'h0;
-    localparam bit [15:0] JtagGreyhoundPartNum      = 16'h0;
-    localparam bit [ 3:0] JtagGreyhoundVersion      = 4'h2;
-    localparam jtag_idcode_t GreyhoundJtagIdCode = '{
+    localparam bit [15:0] JtagGreyhoundPartNumCore  = 16'h5256; // Core: RV (Risc-V)
+    localparam bit [15:0] JtagGreyhoundPartNumFPGA  = 16'h4646; // Fpga: FF (Fabulous Fabric)
+    localparam bit [ 3:0] JtagGreyhoundVersion      = 4'h0;
+    localparam jtag_idcode_t GreyhoundJtagIdCodeCore = '{
         _one          : 1,
         manufacturer  : JtagGreyhoundManufacturer,
-        part_num      : JtagGreyhoundPartNum,
+        part_num      : JtagGreyhoundPartNumCore,
         version       : JtagGreyhoundVersion
     };
 
+    localparam jtag_idcode_t GreyhoundJtagIdCodeFPGA = '{
+        _one          : 1,
+        manufacturer  : JtagGreyhoundManufacturer,
+        part_num      : JtagGreyhoundPartNumFPGA,
+        version       : JtagGreyhoundVersion
+    };
+
+    // Supported boundary scan register length for the fabric fpga
+    // The bsr length will limit the cache to 8 lines for None and external and 2 lines for Internal and All
+    typedef enum logic [1:0] {
+        None,       // No bsr is implemented run everything through the bypass register (0 bit)
+        External,   // Only the bsr for the west IOs is implemented (64 bit)
+        Internal,   // Only the bsr for the internal connections (cpu irq, cpu xif, cpu obi) are implemented (245 bit)
+        All         // External and internal bsr are implemented (309 bit)
+    } supported_bsr_e;
+
+    localparam supported_bsr_e EnabledBSRLength = None;
 endpackage

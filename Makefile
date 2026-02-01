@@ -62,7 +62,12 @@ CORE_FILES += ip/riscv-dbg/src/dm_sba.sv
 CORE_FILES += ip/riscv-dbg/src/dm_mem.sv
 CORE_FILES += ip/riscv-dbg/debug_rom/debug_rom.sv
 CORE_FILES += ip/riscv-dbg/debug_rom/debug_rom_one_scratch.sv
-CORE_FILES += src/riscv-dbg/tc_clk_wrapper.sv
+CORE_FILES += src/debug/tc_clk_wrapper.sv
+CORE_FILES += src/debug/fpga_dm_jtag_tap.sv
+CORE_FILES += src/debug/fpga_dm.sv
+CORE_FILES += src/debug/fpga_boundary_cell_inout.sv
+CORE_FILES += src/debug/fpga_boundary_cell_output.sv
+CORE_FILES += src/debug/fpga_boundary_cell_input.sv
 
 CHIP_FILES = $(CORE_FILES)
 # Chip
@@ -93,9 +98,12 @@ clone-pdk: $(PDK_ROOT)/$(PDK) ## Clone the ihp-sg13g2 PDK variant via ciel
 convert-slang:
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CORE_FILES)" TOP=greyhound_soc OUTFILE=src/soc/greyhound_soc_slang.sv yosys -m slang yosys.tcl
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CHIP_FILES)" TOP=$(TOP) OUTFILE=src/$(TOP)_slang.sv yosys -m slang yosys.tcl
+.PHONY: convert-slang
+
+sim-jtag-wrapper:
 	mkdir -p tb/greyhound_soc_dbg_tb/sim_build
 	cd tb/greyhound_soc_dbg_tb/sim_build && iverilog-vpi ../../../ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c  ../sim_jtag_wrapper.c --name=remote_bitbang
-.PHONY: convert-slang
+.PHONY: sim-jtag-wrapper
 
 # Fabric
 

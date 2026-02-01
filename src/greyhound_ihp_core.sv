@@ -87,6 +87,9 @@ module greyhound_ihp_core (
     wire [(FrameBitsPerRow*NumRows)-1:0]    FrameData;
     wire [(MaxFramesPerCol*NumColumns)-1:0] FrameStrobe;
 
+    // Gated clk used for JTAG single stepping
+    wire clk;
+
     // Reset with asynchronous assertion and synchronous relase
     logic [1:0] rst_nd;
     logic rst_n_sync;
@@ -116,6 +119,13 @@ module greyhound_ihp_core (
     logic [31:0] spi_bitstream_data, spi_controller_bitstream_data_o, spi_receiver_bitstream_data_o;
     logic        spi_bitstream_valid, spi_controller_bitstream_valid_o, spi_receiver_bitstream_valid_o;
     
+    // JTAG receiver
+    logic [31:0] jtag_bitstream_data;
+    logic        jtag_bitstream_valid;
+
+    // JTAG boundary scan
+    logic jtag_tck, jtag_tdi, jtag_tdo, jtag_tms;
+
     // SPI receiver
     logic spi_receiver_sclk_i;
     logic spi_receiver_cs_ni;
@@ -136,42 +146,57 @@ module greyhound_ihp_core (
     wire [FABRIC_NUM_IO_WEST-1:0]      fabric_io_west_out_o;
     wire [FABRIC_NUM_IO_WEST-1:0]      fabric_io_west_oe_o;
 
-    // Assign fabric IOs
-    assign fabric_io_west_in_i  = fabric_gpio_i;
-    assign fabric_gpio_o        = fabric_io_west_out_o;
-    assign fabric_gpio_oe_o     = fabric_io_west_oe_o;
-
     // WARMBOOT
     wire        fabric_warmboot_trigger_o;
     wire  [3:0] fabric_warmboot_slot_o;
     wire        fabric_warmboot_reset_i;
 
     // CPU_IRQ
-    wire  [3:0] fabric_irq_o;
+    wire  [3:0] fabric_irq_soc;
+    wire  [3:0] fabric_irq_dm;
     
     // Custom instruction interface to fabric
-    logic        fabric_issue_ready;
-    logic        fabric_issue_accept;
-    logic        fabric_issue_valid;
-    logic [31:0] fabric_issue_instr;
-    logic [31:0] fabric_issue_op0;
-    logic [31:0] fabric_issue_op1;
-    logic [3 :0] fabric_issue_id;
-    
-    logic        fabric_result_valid;
-    logic [3 :0] fabric_result_id;
-    logic [4 :0] fabric_result_rd;
-    logic [31:0] fabric_result;
-    
+    logic        fabric_issue_ready_soc;
+    logic        fabric_issue_accept_soc;
+    logic        fabric_issue_valid_soc;
+    logic [31:0] fabric_issue_instr_soc;
+    logic [31:0] fabric_issue_op0_soc;
+    logic [31:0] fabric_issue_op1_soc;
+    logic [3 :0] fabric_issue_id_soc;
+    logic        fabric_issue_ready_dm;
+    logic        fabric_issue_accept_dm;
+    logic        fabric_issue_valid_dm;
+    logic [31:0] fabric_issue_instr_dm;
+    logic [31:0] fabric_issue_op0_dm;
+    logic [31:0] fabric_issue_op1_dm;
+    logic [3 :0] fabric_issue_id_dm;
+
+    logic        fabric_result_valid_soc;
+    logic [3 :0] fabric_result_id_soc;
+    logic [4 :0] fabric_result_rd_soc;
+    logic [31:0] fabric_result_soc;
+    logic        fabric_result_valid_dm;
+    logic [3 :0] fabric_result_id_dm;
+    logic [4 :0] fabric_result_rd_dm;
+    logic [31:0] fabric_result_dm;
+
     // Bus interface to fabric
-    wire            fabric_gnt;
-    wire            fabric_req;
-    wire            fabric_rvalid;
-    wire            fabric_we;
-    wire [ 3:0]     fabric_be;
-    wire [23:0]     fabric_addr;
-    wire [31:0]     fabric_wdata;
-    wire [31:0]     fabric_rdata;
+    wire            fabric_gnt_soc;
+    wire            fabric_req_soc;
+    wire            fabric_rvalid_soc;
+    wire            fabric_we_soc;
+    wire [ 3:0]     fabric_be_soc;
+    wire [23:0]     fabric_addr_soc;
+    wire [31:0]     fabric_wdata_soc;
+    wire [31:0]     fabric_rdata_soc;
+    wire            fabric_gnt_dm;
+    wire            fabric_req_dm;
+    wire            fabric_rvalid_dm;
+    wire            fabric_we_dm;
+    wire [ 3:0]     fabric_be_dm;
+    wire [23:0]     fabric_addr_dm;
+    wire [31:0]     fabric_wdata_dm;
+    wire [31:0]     fabric_rdata_dm;
     
     // CPU trigger reconfiguration
     wire            cpu_warmboot_boot_o;
@@ -188,7 +213,24 @@ module greyhound_ihp_core (
         end
     end
     
+    // Due to lack of pins fpga_mode_i is double used
+    // Rename for clarity
+    logic jtag_trst_ni_sync, en_jtag_receiver, jtag_trst_n_module_sync, jtag_trst_n_module_sync_d;
+    assign jtag_trst_ni_sync = fpga_mode_sync;
+ 
+    // Create a rst_n signal for the jtag test logic, when jtag receiver is enabled
+    assign jtag_trst_n_module_sync_d = (en_jtag_receiver | !rst_n_sync) ? jtag_trst_ni_sync : 1'b1;
+    always_ff @(posedge clk_i) begin
+        jtag_trst_n_module_sync <= jtag_trst_n_module_sync_d;
+    end
+
+    assign jtag_tck = fpga_sclk_i;
+
     always_comb begin
+        jtag_tms         = 1'b0;
+        jtag_tdi         = 1'b0;
+        fpga_miso_o      = 1'b0;
+
         // On reset, set SPI to tri-state
         if (!rst_n_sync) begin
             // Default output
@@ -218,6 +260,16 @@ module greyhound_ihp_core (
             // Slot and trigger
             spi_controller_slot_i   = '0;
             spi_controller_start_i  = '0;
+
+            if (jtag_trst_ni_sync) begin
+                // srst pulled, trst not -> do special init (configure for jtag input instead of spi)
+                // Run init sequence through jtag interface
+                jtag_tms = fpga_cs_n_i;
+                jtag_tdi = fpga_mosi_i;
+                // Enable tdo output in this case
+                fpga_miso_oe_o = 1'b1;
+                fpga_miso_o = jtag_tdo;
+            end
         end else begin
             // Default output
             fpga_sclk_o = 1'b0;
@@ -274,10 +326,39 @@ module greyhound_ihp_core (
                 spi_controller_slot_i   = '0;
             end
         end
+
+        if (en_jtag_receiver) begin
+            // JTAG receiver is enabled
+            fpga_sclk_oe_o = 1'b0;
+            fpga_cs_n_oe_o = 1'b0;
+            fpga_mosi_oe_o = 1'b0;
+            fpga_miso_oe_o = 1'b1;
+
+            // Receiver not selected
+            spi_receiver_sclk_i = 1'b0;
+            spi_receiver_cs_ni  = 1'b1;
+            spi_receiver_mosi_i = 1'b0;
+            
+            // Controller not selected
+            spi_controller_miso_i = 1'b0;
+
+            // JTAG receiver
+            jtag_tms = fpga_cs_n_i;
+            jtag_tdi = fpga_mosi_i;
+            fpga_miso_o = jtag_tdo;
+
+            // No spi bitstream
+            spi_bitstream_data  = '0;
+            spi_bitstream_valid = '0;
+            
+            // Slot and trigger
+            spi_controller_slot_i   = '0;
+            spi_controller_start_i  = '0;
+        end
     end
     
     fabric_spi_receiver fabric_spi_receiver (
-        .clk_i  (clk_i),
+        .clk_i  (clk),
         .rst_ni (rst_n_sync),
         
         // Bitstream data
@@ -294,13 +375,97 @@ module greyhound_ihp_core (
         .miso_o     (spi_receiver_miso_o)
     );
 
+    logic [31:0] bitstream_data;
+    logic        bitstream_valid;
+    wire fpga_jtag_tdi;
+    fpga_dm #(
+        .FABRIC_NUM_IO_WEST ( FABRIC_NUM_IO_WEST )
+    ) fpga_dm (
+        .clk_i                  ( clk_i                   ),
+        .rst_ni                 ( rst_ni                  ),
+        .clk_o                  ( clk                     ),
+        .tck_i                  ( jtag_tck                ),
+        .tms_i                  ( jtag_tms                ),
+        .trst_ni                ( jtag_trst_n_module_sync ),
+        .td_i                   ( fpga_jtag_tdi           ),
+        .td_o                   ( jtag_tdo                ),
+        // EJTAG
+        .en_jtag_receiver_o     ( en_jtag_receiver        ),
+        // ISC Program
+        .jtag_bitstream_o       ( jtag_bitstream_data     ),
+        .jtag_bitstream_valid_o ( jtag_bitstream_valid    ),
+        .fabric_busy_i          ( fabric_config_busy      ),
+        .fabric_configured_i    ( fabric_config_configured ),
+        .fabric_bitstream_valid_i ( bitstream_valid         ),
+        .fabric_bitstream_data_i  ( bitstream_data          ),
+        // Boundary scan register (intercept all relevant fabric connections)
+        // GPIOs
+        // to boundary
+        .fabric_pin_i           ( fabric_gpio_i           ),
+        .fabric_pin_o           ( fabric_gpio_o           ),
+        .fabric_enable_pin_o    ( fabric_gpio_oe_o        ),
+        // from fabric
+        .fabric_output_enable_i ( fabric_io_west_oe_o     ),
+        .fabric_output_data_i   ( fabric_io_west_out_o    ),
+        .fabric_input_data_o    ( fabric_io_west_in_i     ),
+        // CPU_IRQ
+        // to cpu
+        .fabric_irq_o           ( fabric_irq_soc ),
+        // from fabric
+        .fabric_irq_i           ( fabric_irq_dm ),
+        // CUSTOM_INSTRUCTION
+        // to cpu
+        .fabric_issue_ready_o   ( fabric_issue_ready_soc  ),
+        .fabric_issue_accept_o  ( fabric_issue_accept_soc ),
+        .fabric_issue_valid_i   ( fabric_issue_valid_soc  ),
+        .fabric_issue_instr_i   ( fabric_issue_instr_soc  ),
+        .fabric_issue_op0_i     ( fabric_issue_op0_soc    ),
+        .fabric_issue_op1_i     ( fabric_issue_op1_soc    ),
+        .fabric_issue_id_i      ( fabric_issue_id_soc     ),
+        .fabric_result_valid_o  ( fabric_result_valid_soc ),
+        .fabric_result_id_o     ( fabric_result_id_soc    ),
+        .fabric_result_rd_o     ( fabric_result_rd_soc    ),
+        .fabric_result_o        ( fabric_result_soc       ),
+        // from fabric
+        .fabric_issue_ready_i   ( fabric_issue_ready_dm   ),
+        .fabric_issue_accept_i  ( fabric_issue_accept_dm  ),
+        .fabric_issue_valid_o   ( fabric_issue_valid_dm   ),
+        .fabric_issue_instr_o   ( fabric_issue_instr_dm   ),
+        .fabric_issue_op0_o     ( fabric_issue_op0_dm     ),
+        .fabric_issue_op1_o     ( fabric_issue_op1_dm     ),
+        .fabric_issue_id_o      ( fabric_issue_id_dm      ),
+        .fabric_result_valid_i  ( fabric_result_valid_dm  ),
+        .fabric_result_id_i     ( fabric_result_id_dm     ),
+        .fabric_result_rd_i     ( fabric_result_rd_dm     ),
+        .fabric_result_i        ( fabric_result_dm        ),
+        // OBI_PERIPHERAL
+        // to cpu
+        .fabric_obi_req_i       ( fabric_req_soc          ),
+        .fabric_obi_we_i        ( fabric_we_soc           ),
+        .fabric_obi_be_i        ( fabric_be_soc           ),
+        .fabric_obi_addr_i      ( fabric_addr_soc         ),
+        .fabric_obi_wdata_i     ( fabric_wdata_soc        ),
+        .fabric_obi_gnt_o       ( fabric_gnt_soc          ),
+        .fabric_obi_rvalid_o    ( fabric_rvalid_soc       ),
+        .fabric_obi_rdata_o     ( fabric_rdata_soc        ),
+        // from fabric
+        .fabric_obi_req_o       ( fabric_req_dm           ),
+        .fabric_obi_we_o        ( fabric_we_dm            ),
+        .fabric_obi_be_o        ( fabric_be_dm            ),
+        .fabric_obi_addr_o      ( fabric_addr_dm          ),
+        .fabric_obi_wdata_o     ( fabric_wdata_dm         ),
+        .fabric_obi_gnt_i       ( fabric_gnt_dm           ),
+        .fabric_obi_rvalid_i    ( fabric_rvalid_dm        ),
+        .fabric_obi_rdata_i     ( fabric_rdata_dm         )
+    );
+
     // TODO adjust BITSTREAM_LENGTH_WORDS
     fabric_spi_controller #(
         .BITSTREAM_LENGTH_WORDS (32'h11D6),
         .SLOT_OFFSET_WORDS      (32'h2000),
         .NUM_SLOTS              (16)
     ) fabric_spi_controller (
-        .clk_i  (clk_i),
+        .clk_i  (clk),
         .rst_ni (rst_n_sync),
         
         // Start reading data at selected slot
@@ -321,20 +486,18 @@ module greyhound_ihp_core (
         .miso_i     (spi_controller_miso_i)
     );
     
-    // Mux bitstreams: SPI (controller/receiver) <-> CPU
-    
-    logic [31:0] bitstream_data;
-    logic        bitstream_valid;
-    
+    // Mux bitstreams: SPI (controller/receiver) <-> CPU    
     always_comb begin
         if (spi_bitstream_valid) begin
             bitstream_data = spi_bitstream_data;
+        end else if (jtag_bitstream_valid) begin
+            bitstream_data = jtag_bitstream_data;
         end else begin
             bitstream_data = bitstream_data_cpu;
         end
     end
     
-    assign bitstream_valid = bitstream_valid_cpu || spi_bitstream_valid;
+    assign bitstream_valid = bitstream_valid_cpu || spi_bitstream_valid || jtag_bitstream_valid;
 
     fabric_config #(
         	.FrameBitsPerRow    (FrameBitsPerRow),
@@ -343,7 +506,7 @@ module greyhound_ihp_core (
 	    .NumColumns         (NumColumns),
 	    .NumRows            (NumRows)
     ) fabric_config (
-        .clk_i              (clk_i),
+        .clk_i              (clk),
         .rst_ni             (rst_n_sync),
         
         // Bitstream
@@ -369,7 +532,7 @@ module greyhound_ihp_core (
         // Configuration
         .FrameData_i    (FrameData),
         .FrameStrobe_i  (FrameStrobe),
-        
+
         // Fabric is configured
         .configured_i   (fabric_config_configured),
         
@@ -409,8 +572,7 @@ module greyhound_ihp_core (
         .fabric_obi_gnt_o       (fabric_gnt),
         .fabric_obi_rvalid_o    (fabric_rvalid),
         .fabric_obi_rdata_o     (fabric_rdata)
-    );*/
-    
+    );*/ 
     
     fabric_wrapper fabric_wrapper (
         // Configuration
@@ -422,7 +584,7 @@ module greyhound_ihp_core (
         .sys_reset_i    (fabric_config_busy),
         
         // Clock I/O
-        .io_clock_in_i  (clk_i),
+        .io_clock_in_i  (clk),
         
         // I/Os West
         .io_west_in_i    (fabric_io_west_in_i),
@@ -434,31 +596,31 @@ module greyhound_ihp_core (
         .fabric_warmboot_slot_o,
 
         // CPU_IRQ
-        .fabric_irq_o,
+        .fabric_irq_o           (fabric_irq_dm),
         
         // CUSTOM_INSTRUCTION
-        .fabric_issue_ready_o   (fabric_issue_ready),
-        .fabric_issue_accept_o  (fabric_issue_accept),
-        .fabric_issue_valid_i   (fabric_issue_valid),
-        .fabric_issue_instr_i   (fabric_issue_instr),
-        .fabric_issue_op0_i     (fabric_issue_op0),
-        .fabric_issue_op1_i     (fabric_issue_op1),
-        .fabric_issue_id_i      (fabric_issue_id),
+        .fabric_issue_ready_o   (fabric_issue_ready_dm),
+        .fabric_issue_accept_o  (fabric_issue_accept_dm),
+        .fabric_issue_valid_i   (fabric_issue_valid_dm),
+        .fabric_issue_instr_i   (fabric_issue_instr_dm),
+        .fabric_issue_op0_i     (fabric_issue_op0_dm),
+        .fabric_issue_op1_i     (fabric_issue_op1_dm),
+        .fabric_issue_id_i      (fabric_issue_id_dm),
             
-        .fabric_result_valid_o  (fabric_result_valid),
-        .fabric_result_id_o     (fabric_result_id),
-        .fabric_result_rd_o     (fabric_result_rd),
-        .fabric_result_o        (fabric_result),
+        .fabric_result_valid_o  (fabric_result_valid_dm),
+        .fabric_result_id_o     (fabric_result_id_dm),
+        .fabric_result_rd_o     (fabric_result_rd_dm),
+        .fabric_result_o        (fabric_result_dm),
         
         // OBI_PERIPHERAL
-        .fabric_obi_req_i       (fabric_req),
-        .fabric_obi_we_i        (fabric_we),
-        .fabric_obi_be_i        (fabric_be),
-        .fabric_obi_addr_i      (fabric_addr),
-        .fabric_obi_wdata_i     (fabric_wdata),
-        .fabric_obi_gnt_o       (fabric_gnt),
-        .fabric_obi_rvalid_o    (fabric_rvalid),
-        .fabric_obi_rdata_o     (fabric_rdata)
+        .fabric_obi_req_i       (fabric_req_dm),
+        .fabric_obi_we_i        (fabric_we_dm),
+        .fabric_obi_be_i        (fabric_be_dm),
+        .fabric_obi_addr_i      (fabric_addr_dm),
+        .fabric_obi_wdata_i     (fabric_wdata_dm),
+        .fabric_obi_gnt_o       (fabric_gnt_dm),
+        .fabric_obi_rvalid_o    (fabric_rvalid_dm),
+        .fabric_obi_rdata_o     (fabric_rdata_dm)
     );
 
     // SoC
@@ -493,11 +655,11 @@ module greyhound_ihp_core (
         `endif
 
         // Clock and reset
-        .clk_i          ( clk_i  ),
+        .clk_i          ( clk  ),
         .rst_ni         ( rst_n_sync ),
 
         // Interrupt requests from fabric
-        .fabric_irq_i   ( fabric_irq_o ),
+        .fabric_irq_i   ( fabric_irq_soc ),
         
         // Fabric config is currently
         // configuring the fabric
@@ -515,28 +677,28 @@ module greyhound_ihp_core (
         .warmboot_slot_o    (cpu_warmboot_slot_o),
         
         // Custom instruction interface to fabric
-        .fabric_issue_ready_i   (fabric_issue_ready),
-        .fabric_issue_accept_i  (fabric_issue_accept),
-        .fabric_issue_valid_o   (fabric_issue_valid),
-        .fabric_issue_instr_o   (fabric_issue_instr),
-        .fabric_issue_op0_o     (fabric_issue_op0),
-        .fabric_issue_op1_o     (fabric_issue_op1),
-        .fabric_issue_id_o      (fabric_issue_id),
+        .fabric_issue_ready_i   (fabric_issue_ready_soc),
+        .fabric_issue_accept_i  (fabric_issue_accept_soc),
+        .fabric_issue_valid_o   (fabric_issue_valid_soc),
+        .fabric_issue_instr_o   (fabric_issue_instr_soc),
+        .fabric_issue_op0_o     (fabric_issue_op0_soc),
+        .fabric_issue_op1_o     (fabric_issue_op1_soc),
+        .fabric_issue_id_o      (fabric_issue_id_soc),
             
-        .fabric_result_valid_i  (fabric_result_valid),
-        .fabric_result_id_i     (fabric_result_id),
-        .fabric_result_rd_i     (fabric_result_rd),
-        .fabric_result_i        (fabric_result),
+        .fabric_result_valid_i  (fabric_result_valid_soc),
+        .fabric_result_id_i     (fabric_result_id_soc),
+        .fabric_result_rd_i     (fabric_result_rd_soc),
+        .fabric_result_i        (fabric_result_soc),
 
         // Bus interface to fabric
-        .fabric_gnt_i           (fabric_gnt),
-        .fabric_req_o           (fabric_req),
-        .fabric_rvalid_i        (fabric_rvalid),
-        .fabric_we_o            (fabric_we),
-        .fabric_be_o            (fabric_be),
-        .fabric_addr_o          (fabric_addr),
-        .fabric_wdata_o         (fabric_wdata),
-        .fabric_rdata_i         (fabric_rdata),
+        .fabric_gnt_i           (fabric_gnt_soc),
+        .fabric_req_o           (fabric_req_soc),
+        .fabric_rvalid_i        (fabric_rvalid_soc),
+        .fabric_we_o            (fabric_we_soc),
+        .fabric_be_o            (fabric_be_soc),
+        .fabric_addr_o          (fabric_addr_soc),
+        .fabric_wdata_o         (fabric_wdata_soc),
+        .fabric_rdata_i         (fabric_rdata_soc),
 
         // SRAM
         .bank_rdata_i             (bank_rdata),
@@ -568,12 +730,12 @@ module greyhound_ihp_core (
         .fetch_enable_i ( fetch_enable_sync ),
         .core_sleep_o   ( core_sleep_o   ),
 
-        // JTAG TODO must be reset on power up, else internal bus stalls
-        .jtag_tck_i     (  ),
-        .jtag_tdi_i     (  ),
-        .jtag_tdo_o     (  ),
-        .jtag_tms_i     (  ),
-        .jtag_trst_ni   ( rst_ni )
+        // JTAG
+        .jtag_tck_i     ( jtag_tck           ),
+        .jtag_tdi_i     ( jtag_tdi           ),
+        .jtag_tdo_o     ( fpga_jtag_tdi      ),
+        .jtag_tms_i     ( jtag_tms           ),
+        .jtag_trst_ni   ( jtag_trst_n_module_sync )
     );
     
     // Connect SRAM to the SoC
@@ -602,7 +764,7 @@ module greyhound_ihp_core (
     end
 
     RM_IHPSG13_1P_1024x32_c2_bm_bist i_soc_sram0 (
-        .A_CLK      (clk_i),
+        .A_CLK      (clk),
         .A_MEN      (bank_req && sram_enable == 1'd0),
         .A_WEN      (bank_we),
         .A_REN      (!bank_we),
@@ -622,7 +784,7 @@ module greyhound_ihp_core (
         .A_BIST_BM      ('0)
     );
     RM_IHPSG13_1P_1024x32_c2_bm_bist i_soc_sram1 (
-        .A_CLK      (clk_i),
+        .A_CLK      (clk),
         .A_MEN      (bank_req && sram_enable == 1'd1),
         .A_WEN      (bank_we),
         .A_REN      (!bank_we),

@@ -29,6 +29,7 @@ async def start_clock(clock, freq=50):
     """ Start the clock @ freq MHz """
     c = Clock(clock, 1/50*1000, 'ns')
     cocotb.start_soon(c.start())
+    cocotb.start_soon(c.start())
 
 async def reset(reset, active_low=True, time_ns=1000):
     """ Reset dut """
@@ -127,7 +128,7 @@ async def test_hello_world(dut):
     await start_up(dut)
     
     # Wait for UART to get clocked
-    await ClockCycles(dut.clk_i, int(50000*1.0))
+    await ClockCycles(dut.clk_i, int(50000*2.5))
     
     # Send char
     await uart_source.write(b'A')
@@ -138,7 +139,7 @@ async def test_hello_world(dut):
     assert data == b'A'
 
     # Wait for message
-    await ClockCycles(dut.clk_i, int(50000*1.8))
+    await ClockCycles(dut.clk_i, int(50000*2.0))
     
     # Read message
     data = uart_sink.read_nowait(-1)
@@ -157,7 +158,7 @@ async def test_custom_instruction(dut):
     await start_up(dut)
 
     # Wait for message
-    await ClockCycles(dut.clk_i, int(50000*2.7))
+    await ClockCycles(dut.clk_i, int(50000*5.2))
     
     # Read message
     data = uart_sink.read_nowait(-1)
@@ -165,7 +166,7 @@ async def test_custom_instruction(dut):
     assert data == b'0xDEADBEEF\n'
 
 if __name__ == "__main__":
-
+    testbench_path = Path(__file__).resolve().parent
     sim         = os.getenv("SIM", "icarus")
     pdk_root    = os.getenv("PDK_ROOT", os.path.expanduser("~/.ciel"))
     pdk         = os.getenv("PDK", "ihp-sg13g2")

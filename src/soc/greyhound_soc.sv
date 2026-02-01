@@ -590,7 +590,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     
     EF_QSPI_XIP_CTRL_AHBL 
     #(
-        .NUM_LINES      ( 8 ), 
+        .NUM_LINES      ( (EnabledBSRLength == None) ? 8 : 4 ),
         .LINE_SIZE      ( 32 ), 
         .RESET_CYCLES   ( 999 ) 
     )
@@ -1011,7 +1011,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
   dm::dmi_resp_t dmi_resp;
 
   dmi_jtag #(
-    .IdcodeValue ( GreyhoundJtagIdCode )
+    .IdcodeValue ( GreyhoundJtagIdCodeCore )
   ) i_dmi_jtag (
     .clk_i,
     .rst_ni,
