@@ -24,3 +24,6 @@
 [submodule "ip/fabulous-tiles"]
 	path = ip/fabulous-tiles
 	url = ../../mole99/fabulous-tiles.git
+[submodule "ip/riscv-dbg"]
+	path = ip/riscv-dbg
+	url = git@github.com:pulp-platform/riscv-dbg.git

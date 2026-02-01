@@ -102,6 +102,17 @@
       "cells": {
       },
       "netnames": {
+        "ConfigBits": {
+          "hide_name": 0,
+          "bits": [ 147, 148 ],
+          "offset": -1,
+          "upto": 1,
+          "attributes": {
+            "FABulous": 1,
+            "GLOBAL": 1,
+            "src": "/home/ma2025/Public/greyhound-ihp/ip/fabric/../tile_library/tiles/S_XIF/S_XIF_middle/../../../primitives/CUSTOM_INSTRUCTION/CUSTOM_INSTRUCTION.v:47.54-47.64"
+          }
+        },
         "ISSUE_ACCEPT": {
           "hide_name": 0,
           "bits": [ 3 ],
