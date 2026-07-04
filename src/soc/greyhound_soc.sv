@@ -88,11 +88,17 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     output logic            core_sleep_o,
 
     // JTAG
-    input  logic      jtag_tck_i,
-    input  logic      jtag_tdi_i,
-    output logic      jtag_tdo_o,
-    input  logic      jtag_tms_i,
-    input  logic      jtag_trst_ni
+    input  logic        jclk_i,
+    input  logic        jclk_rising_i,
+    input  logic        jclk_falling_i,
+    input  logic        jtag_tdi_i,
+    output logic        jtag_tdo_o,
+    input  logic        jtag_tms_i,
+    input  logic        jtag_trst_n_sync_i,
+    input  logic [31:0] jtag_usercode_i,
+    input  logic [2:0]  jtag_config_i,
+    output logic        jtag_config_valid_o,
+    output logic [2:0]  jtag_config_o
 );
 
     // Custom instruction interface
@@ -590,7 +596,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     
     EF_QSPI_XIP_CTRL_AHBL 
     #(
-        .NUM_LINES      ( (EnabledBSRLength == None) ? 8 : 4 ),
+        .NUM_LINES      ( EnableBSR ? 4 : 8 ),
         .LINE_SIZE      ( 32 ), 
         .RESET_CYCLES   ( 999 ) 
     )
@@ -851,10 +857,13 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
 
     // FabricConfig Peripheral
     //TODO localparam REG_XIF_OR_PERIPH        = 4'd0;
-    localparam REG_FABRIC_CONFIG_BUSY   = 4'd4;
-    localparam REG_BITSTREAM            = 4'd8;
-    localparam REG_TRIGGER_SLOT         = 4'd12;
-    
+    localparam REG_FABRIC_CONFIG_BUSY   = 5'd4;
+    localparam REG_BITSTREAM            = 5'd8;
+    localparam REG_TRIGGER_SLOT         = 5'd12;
+    // Allow JTAG USERCODE read and config from core
+    localparam REG_JTAG_USERCODE        = 5'd16;
+    localparam REG_JTAG_CONFIG          = 5'd20;
+
     `ifdef DEBUG
     logic [  32-1:0] debug_fabric_config_req;
     logic [  32-1:0] debug_fabric_config_addr;
@@ -893,6 +902,8 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
             bitstream_data_o    <= '0;
             warmboot_boot_o   <= 1'b0;
             warmboot_slot_o   <= '0;
+            jtag_config_valid_o <= 1'b0;
+            jtag_config_o       <= 4'b0;
             
             fabric_config_obi_rsp.rvalid <= 1'b0;
             fabric_config_obi_rsp.r.rdata <= '0;
@@ -901,6 +912,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
             
             bitstream_valid_o <= 1'b0;
             warmboot_boot_o <= 1'b0;
+            jtag_config_valid_o <= 1'b0;
             
             if (fabric_config_obi_req.req) begin
             
@@ -908,8 +920,8 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
                 
                 // Write
                 if (fabric_config_obi_req.a.we) begin
-                    
-                    if (fabric_config_obi_req.a.addr[3:0] == REG_BITSTREAM) begin
+
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_BITSTREAM) begin
                         if (fabric_config_obi_req.a.be[0]) bitstream_data_o[ 7: 0] <= fabric_config_obi_req.a.wdata[7 : 0];
                         if (fabric_config_obi_req.a.be[1]) bitstream_data_o[15: 8] <= fabric_config_obi_req.a.wdata[15: 8];
                         if (fabric_config_obi_req.a.be[2]) bitstream_data_o[23:16] <= fabric_config_obi_req.a.wdata[23:16];
@@ -918,17 +930,24 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
                         bitstream_valid_o <= 1'b1;
                     end
                     
-                    if (fabric_config_obi_req.a.addr[3:0] == REG_TRIGGER_SLOT) begin
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_TRIGGER_SLOT) begin
                         if (fabric_config_obi_req.a.be[0]) warmboot_slot_o <= fabric_config_obi_req.a.wdata[3 : 0];
 
                         warmboot_boot_o <= 1'b1;
                     end
+
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_JTAG_CONFIG) begin
+                        if (fabric_config_obi_req.a.be[0]) jtag_config_o <= fabric_config_obi_req.a.wdata[2:0];
+
+                        jtag_config_valid_o <= 1'b1;
+                    end
                 // Read
                 end else begin
                     fabric_config_obi_rsp.r.rdata <= '0;
-                    if (fabric_config_obi_req.a.addr[3:0] == REG_FABRIC_CONFIG_BUSY) begin
-                        fabric_config_obi_rsp.r.rdata <= {31'd0, fabric_config_busy_i};
-                    end
+
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_FABRIC_CONFIG_BUSY) fabric_config_obi_rsp.r.rdata <= {31'd0, fabric_config_busy_i};
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_JTAG_USERCODE) fabric_config_obi_rsp.r.rdata <= jtag_usercode_i;
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_JTAG_CONFIG) fabric_config_obi_rsp.r.rdata <= {29'd0, jtag_config_i};
                 end
             end
         end
@@ -1010,12 +1029,11 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
   dm::dmi_req_t dmi_req;
   dm::dmi_resp_t dmi_resp;
 
-  dmi_jtag #(
+  soc_dmi_jtag #(
     .IdcodeValue ( GreyhoundJtagIdCodeCore )
   ) i_dmi_jtag (
-    .clk_i,
+    .clk_i            ( jclk_i     ),
     .rst_ni,
-    .testmode_i       ( 1'b0           ),
  
     .dmi_rst_no       ( dmi_rst_n      ),
     .dmi_req_o        ( dmi_req        ),
@@ -1026,17 +1044,19 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     .dmi_resp_ready_o ( dmi_resp_ready ),
     .dmi_resp_valid_i ( dmi_resp_valid ),
 
-    .tck_i            ( jtag_tck_i     ),
-    .tms_i            ( jtag_tms_i     ),
-    .trst_ni          ( jtag_trst_ni   ),
-    .td_i             ( jtag_tdi_i     ),
-    .td_o             ( jtag_tdo_o     ),
+    .jclk_rising_i,
+    .jclk_falling_i,
+    .jtag_trst_n_sync_i,
+    .tms_i            ( jtag_tms_i         ),
+    .td_i             ( jtag_tdi_i         ),
+    .td_o             ( jtag_tdo_o         ),
     .tdo_oe_o         ()
   );
 
   dm_obi_top #(
-    .BusWidth   ( SbrObiCfg.DataWidth ),
-    .IdWidth    ( SbrObiCfg.IdWidth   )
+    .BusWidth      ( SbrObiCfg.DataWidth ),
+    .IdWidth       ( SbrObiCfg.IdWidth   ),
+    .DmBaseAddress ( DbgAddrOffset       )
   ) i_dm_top (
     .clk_i,
     .rst_ni,

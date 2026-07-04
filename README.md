@@ -71,11 +71,11 @@ The FPGA can configure itself from an SPI Flash from any of 16 different slots, 
 
 Here are the STA results after PnR for the SoC:
 
-| corner              | BSR=None  | BSR=External | BSR=Internal | BSR=All   |
-|---------------------|-----------|--------------|--------------|-----------|
-| nom_fast_1p32V_m40C | 92 MHz    | 81 MHz       | 82 MHz       | 85 MHz    |
-| nom_typ_1p20V_25C   | 64 MHz    | 53 MHz       | 54 MHz       | 57 MHz    |
-| nom_slow_1p08V_125C | 40 MHz    | 33 MHz       | 34 MHz       | 36 MHz    |
+| corner              | BSR       | No BSR |
+|---------------------|-----------|--------------|
+| nom_fast_1p32V_m40C | 92 MHz    |        |
+| nom_typ_1p20V_25C   | 64 MHz    |        |
+| nom_slow_1p08V_125C | 40 MHz    |        |
 
 ## FPGA Fabric
 
@@ -107,6 +107,8 @@ The `FABRIC_CONFIG` peripheral can be accessed by the CPU to configure the FPGA 
 | 0x4    | `REG_FABRIC_CONFIG_BUSY` | [R] Readonly. Returns 1 if the fabric is under configuration, 0 if not.                                        |
 | 0x8    | `REG_BITSTREAM`          | [W] Write bitstream data to this register.                                                                     |
 | 0xC    | `REG_TRIGGER_SLOT`       | [W] Trigger a reconfiguration by writing the slot to this register (0-15).                                     |
+| 0x10   | `REG_JTAG_USERCODE`      | [R] Read the USERCODE from the last uploaded bitstream.                                                        |
+| 0x14   | `REG_JTAG_CONFIG`        | [RW] Read/Write the JTAG interface configuration, can turn off the fabric IOs (0-3).                           |
 
 ## Fabric Peripheral
 
@@ -167,7 +169,7 @@ Where `a` and `b` are the variables for the operands and `c` is the variable for
 
 ## FPGA Configuration
 
-There are several paths for uploading a bitstream into the FPGA fabric. To support the JTAG interface the `fpga_mode` pin has to be pulled low for 5 clk cycles on power up.
+There are several paths for uploading a bitstream into the FPGA fabric.
 
 ![fabric_configuration.svg](img/svg/fabric_configuration.svg)
 
@@ -205,20 +207,9 @@ Greyhound implements two JTAG TAPs, one for the CPU and one for the fabric. As t
 
 The cpu tap supports the riscv-dbg spec as in [riscv-dbg](https://github.com/pulp-platform/riscv-dbg/).
 
-The fabric tap is compatibel with IEEE1149.1 and IEEE1532 for in system configuration. The boundary scan register size may be configured in the soc pkg. It can be 0 bits (None), 64 bits (External), 245 bits(Internal) or 309 bits(All) long. When selecting None for the length the soc is not IEEE1532 conform as there is no boundary scan support. When None is selected the boundary scan operations are redirected to use the bypass register.
+The fabric tap is compatibel with IEEE1149.1 and IEEE1532 for in system configuration. The boundary scan register support may be configured in the soc pkg. When disabled the soc is not IEEE1532 conform as there is no boundary scan support and the boundary scan operations are redirected to use the bypass register.
 
 The preload and sample instructions behave in the same way and thus have the same address. The usercode instruction is set by uploading the bitstream to the fabric.
-
-The soc needs a special instruction (ejtag) to enable the jtag interface. This works by writing a 1 bit 1 value to this address when the system reset is pulled low. To disable the interface simply write 0 instead of 1. When a BSR is implemented the fabric IOs are in highZ as described in IEEE1532. Without BSR no IO value can be set and thus the wires are routed directly. Only pins where boundary scan registers are present are controlled as in IEEE1532. To remain compatible with the SPI-peripheral/controller highZ and the BSR only control the IOs, when ejtag is written to 1.
-
-To program the fabric one has to cycle through ISC_ENABLE -> ISC_PROGRAMM (write complete bitstream) -> ISC_DISABLE (signals complete programming) -> BYPASS (to activate the design). When the fabric is programmed by the cpu it will be forced into the ISC Accessed state while programming and then back to the operational state, if a jtag clk is present. Without jtag clk this transition will not happen. As a result, when the BSR is present jtag clk can only be disconnected once the fabric is in operational mode.
-
-| Length              | Register configuration |
-|---------------------|------------------------|
-| None (0 bits)       | No BSR                 |
-| External (64 bits)  | Fabric GPIOs from 0 to 31, each GPIO has 2 bits (first bit is for the ex/intest value, second bit is to control the output enable) |
-| Internal (245 bits) | cpu irq, cpu xif (fabric_issue_ready, fabric_issue_accept, fabric_result_valid, fabric_result_id, fabric_result_rd, fabric_result, fabric_issue_valid, fabric_issue_instr, fabric_issue_op0, fabric_issue_op1, fabric_issue_id), cpu obi (fabric_obi_req, fabric_obi_we, fabric_obi_be, fabric_obi_addr, fabric_obi_wdata, fabric_obi_gnt, fabric_obi_rvalid, fabric_obi_rdata) |
-| All (309 bits)      | Fabric GPIOs, cpu irq, cpu xif (fabric_issue_ready, fabric_issue_accept, fabric_result_valid, fabric_result_id, fabric_result_rd, fabric_result, fabric_issue_valid, fabric_issue_instr, fabric_issue_op0, fabric_issue_op1, fabric_issue_id), cpu obi (fabric_obi_req, fabric_obi_we, fabric_obi_be, fabric_obi_addr, fabric_obi_wdata, fabric_obi_gnt, fabric_obi_rvalid, fabric_obi_rdata) |
 
 | Command        | Address  | Register size |
 |----------------|----------|---------------|
@@ -229,11 +220,31 @@ To program the fabric one has to cycle through ISC_ENABLE -> ISC_PROGRAMM (write
 | PRELOAD        | 0x3      | BSR size      |
 | EXTEST         | 0x4      | BSR size      |
 | INTEST         | 0x5      | BSR size      |
-| EJTAG          | 0x10     | 1 bit         |
+| JTAG_CONFIG    | 0x10     | 3 bit         |
 | ISC_ENABLE     | 0x14     | 1 bit         |
 | ISC_DISABLE    | 0x15     | 1 bit         |
 | ISC_PROGRAM    | 0x16     | 32 bit        |
 | ISC_NOOP       | 0x17     | 1 bit         |
+
+The soc needs the LSB in the JTAG_CONFIG to be set. This works from the interface by writing a 3 bit 1 value to this address when the system reset is pulled low. To disable the interface simply write 0 instead of 1. When a BSR is implemented the fabric IOs are in highZ as described in IEEE1532. Without BSR no IO value can be set and thus the wires are routed directly. Only pins where boundary scan registers are present are controlled as in IEEE1532. To remain compatible with the SPI-peripheral/controller highZ and the BSR only control the IOs, when ejtag is written to 1. The BSR length can be controller by setting bit 2 (External) and bit 3 (Internal) of the JTAG_CONFIG register. This  can also be done from the cpu.
+
+| `REG_JTAG_CONFIG` | Function  |
+|:------------------|:----------|
+| Bit 0 | Enable JTAG Interface |
+| Bit 1 | Enable External BSR   |
+| Bit 2 | Enable Internal BSR   |
+| Bit 3-31 | Unused |
+
+To program the fabric one has to cycle through ISC_ENABLE -> ISC_PROGRAMM (write complete bitstream) -> ISC_DISABLE (signals complete programming) -> BYPASS (to activate the design). When the fabric is programmed by the cpu it will be forced into the ISC Accessed state while programming and then back to the operational state, if a jtag clk is present. Without jtag clk this transition will not happen. As a result, when the BSR is present jtag clk can only be disconnected once the fabric is in operational mode.
+
+| Length              | Register configuration |
+|---------------------|------------------------|
+| None (0 bits)       | No BSR                 |
+| External (64 bits)  | Fabric GPIOs from 0 to 31, each GPIO has 2 bits (first bit is for the ex/intest value, second bit is to control the output enable) |
+| Internal (245 bits) | cpu irq, cpu xif (fabric_issue_ready, fabric_issue_accept, fabric_result_valid, fabric_result_id, fabric_result_rd, fabric_result, fabric_issue_valid, fabric_issue_instr, fabric_issue_op0, fabric_issue_op1, fabric_issue_id), cpu obi (fabric_obi_req, fabric_obi_we, fabric_obi_be, fabric_obi_addr, fabric_obi_wdata, fabric_obi_gnt, fabric_obi_rvalid, fabric_obi_rdata) |
+| All (309 bits)      | Fabric GPIOs, cpu irq, cpu xif (fabric_issue_ready, fabric_issue_accept, fabric_result_valid, fabric_result_id, fabric_result_rd, fabric_result, fabric_issue_valid, fabric_issue_instr, fabric_issue_op0, fabric_issue_op1, fabric_issue_id), cpu obi (fabric_obi_req, fabric_obi_we, fabric_obi_be, fabric_obi_addr, fabric_obi_wdata, fabric_obi_gnt, fabric_obi_rvalid, fabric_obi_rdata) |
+
+Since JTAG uses oversampling to read tdi and write tdo the test clock must be around `cpu clock`/10 or lower. This results in a max test clock of 5MHz when running at 50MHz CPU clock.
 
 ## Firmware and Bitstream
 
@@ -250,7 +261,6 @@ You can find the different cocotb testbenches under `tb/`.
 
 To run an RTL simulation, first we need to convert the SystemVerilog into something that Icarus Verilog can read.
 Enable a Nix shell using `nix-shell` and run `make convert-slang`.
-To run the debug testbenches with [OpenOCD](https://github.com/riscv-collab/riscv-openocd/tree/riscv) one has to build the vpi module for Icarus Verilog first with `make sim-jtag-wrapper`.
 
 - Run the fabric simulation via: `sim-fabric`
 - Run the SoC simulation via: `sim-soc`

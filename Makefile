@@ -14,7 +14,6 @@ CORE_FILES += src/soc/cf_math_pkg.sv
 CORE_FILES += ip/cv32e40x/rtl/include/cv32e40x_pkg.sv
 CORE_FILES += ip/obi/src/obi_pkg.sv
 CORE_FILES += ip/riscv-dbg/src/dm_pkg.sv
-CORE_FILES += ip/common_cells/src/cdc_reset_ctrlr_pkg.sv
 # RTL_OBI
 CORE_FILES += ip/obi/src/obi_intf.sv
 CORE_FILES += ip/obi/src/obi_mux.sv
@@ -26,12 +25,7 @@ CORE_FILES += ip/common_cells/src/fifo_v3.sv
 CORE_FILES += ip/common_cells/src/rr_arb_tree.sv
 CORE_FILES += ip/common_cells/src/delta_counter.sv
 CORE_FILES += ip/common_cells/src/lzc.sv
-CORE_FILES += ip/common_cells/src/cdc_2phase_clearable.sv
 CORE_FILES += ip/common_cells/src/deprecated/fifo_v2.sv
-CORE_FILES += ip/common_cells/src/fifo_v3.sv
-CORE_FILES += ip/common_cells/src/cdc_reset_ctrlr.sv
-CORE_FILES += ip/common_cells/src/sync.sv
-CORE_FILES += ip/common_cells/src/cdc_4phase.sv
 # Core and SoC
 CORE_FILES += ip/cv32e40x/rtl/*.sv
 CORE_FILES += src/soc/greyhound_soc.sv
@@ -52,9 +46,8 @@ CORE_FILES += ip/EF_UART/hdl/rtl/bus_wrappers/EF_UART_AHBL.v
 # Util
 CORE_FILES += ip/EF_IP_UTIL/hdl/ef_util_lib.v
 # Debug
-CORE_FILES += ip/riscv-dbg/src/dmi_jtag.sv
-CORE_FILES += ip/riscv-dbg/src/dmi_jtag_tap.sv
-CORE_FILES += ip/riscv-dbg/src/dmi_cdc.sv
+CORE_FILES += src/debug/soc_dmi_jtag.sv
+CORE_FILES += src/debug/soc_dmi_jtag_tap.sv
 CORE_FILES += ip/riscv-dbg/src/dm_obi_top.sv
 CORE_FILES += ip/riscv-dbg/src/dm_top.sv
 CORE_FILES += ip/riscv-dbg/src/dm_csrs.sv
@@ -62,20 +55,21 @@ CORE_FILES += ip/riscv-dbg/src/dm_sba.sv
 CORE_FILES += ip/riscv-dbg/src/dm_mem.sv
 CORE_FILES += ip/riscv-dbg/debug_rom/debug_rom.sv
 CORE_FILES += ip/riscv-dbg/debug_rom/debug_rom_one_scratch.sv
-CORE_FILES += src/debug/tc_clk_wrapper.sv
-CORE_FILES += src/debug/fpga_dm_jtag_tap.sv
-CORE_FILES += src/debug/fpga_dm.sv
-CORE_FILES += src/debug/fpga_boundary_cell_inout.sv
-CORE_FILES += src/debug/fpga_boundary_cell_output.sv
-CORE_FILES += src/debug/fpga_boundary_cell_input.sv
 
 CHIP_FILES = $(CORE_FILES)
 # Chip
 CHIP_FILES += src/greyhound_ihp_top.sv
 CHIP_FILES += src/greyhound_ihp_core.sv
+# Fabric Debug
+CHIP_FILES += src/debug/fpga_dm_jtag_tap.sv
+CHIP_FILES += src/debug/fpga_dm.sv
+CHIP_FILES += src/debug/fpga_boundary_cell_inout.sv
+CHIP_FILES += src/debug/fpga_boundary_cell_output.sv
+CHIP_FILES += src/debug/fpga_boundary_cell_input.sv
 # Fabric Wrapper
 CHIP_FILES += src/fabric/fabric_wrapper.sv
 # Fabric Config
+CHIP_FILES += ip/fabric_config/controller_io_interface.sv
 CHIP_FILES += ip/fabric_config/fabric_config.sv
 CHIP_FILES += ip/fabric_config/fabric_spi_controller.sv
 CHIP_FILES += ip/fabric_config/fabric_spi_receiver.sv
@@ -95,26 +89,50 @@ help: ## Show this help message
 clone-pdk: $(PDK_ROOT)/$(PDK) ## Clone the ihp-sg13g2 PDK variant via ciel
 .PHONY: clone-pdk
 
-convert-slang:
+# Get the fabric names
+FABRICS :=  $(patsubst fabrics/%,%,$(wildcard fabrics/*)) 
+
+clean-tiles:
+	$(MAKE) -C ip/fabulous-tiles clean
+	$(MAKE) -C ip/extra-tiles clean
+	rm -f build_tiles.lock.a
+.PHONY: clean-tiles
+
+rebuild-tiles: clean-tiles
+rebuild-tiles: build_tiles.lock.a
+.PHONY: rebuild-tiles
+
+build_tiles.lock.a: ip/fabulous-tiles/Makefile ip/extra-tiles/Makefile
+	$(MAKE) -C ip/fabulous-tiles all
+	$(MAKE) -C ip/extra-tiles all
+	touch $@
+
+build-fabric: $(FABRICS)
+.PHONY: build-fabric
+
+build_fabric.lock.a: Makefile
+	$(MAKE) build-fabric
+	touch $@
+
+convert-slang: clone-pdk
+convert-slang: build_tiles.lock.a
+convert-slang: build_fabric.lock.a
+convert-slang: tb/greyhound_soc_dbg_tb/sim_build/remote_bitbang.vpi
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CORE_FILES)" TOP=greyhound_soc OUTFILE=src/soc/greyhound_soc_slang.sv yosys -m slang yosys.tcl
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CHIP_FILES)" TOP=$(TOP) OUTFILE=src/$(TOP)_slang.sv yosys -m slang yosys.tcl
 .PHONY: convert-slang
 
-sim-jtag-wrapper:
-	mkdir -p tb/greyhound_soc_dbg_tb/sim_build
-	cd tb/greyhound_soc_dbg_tb/sim_build && iverilog-vpi ../../../ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c  ../sim_jtag_wrapper.c --name=remote_bitbang
-.PHONY: sim-jtag-wrapper
+tb/greyhound_soc_dbg_tb/sim_build/remote_bitbang.vpi: ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c tb/greyhound_soc_dbg_tb/sim_jtag_wrapper.c
+	mkdir -p $(@D)
+	cd $(@D) && iverilog-vpi ../../../ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c ../sim_jtag_wrapper.c --name=remote_bitbang
 
 # Fabric
-
-# Get the fabric names
-FABRICS :=  $(patsubst fabrics/%,%,$(wildcard fabrics/*)) 
 
 FABRICS_OPENROAD := $(addsuffix -openroad,$(FABRICS))
 FABRICS_KLAYOUT := $(addsuffix -klayout,$(FABRICS))
 FABRICS_COPY := $(addsuffix -copy,$(FABRICS))
 
-all: $(FABRICS)
+all: convert-slang
 .PHONY: all
 
 $(FABRICS):

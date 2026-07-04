@@ -54,7 +54,7 @@ package soc_pkg;
     localparam bit [31:0] FabricAddrRange           = 32'h0100_0000; // 24bit
 
     localparam bit [31:0] DbgAddrOffset             = 32'h6000_0000;
-    localparam bit [31:0] DbgAddrRange              = 32'h0000_1000; // ROM starts at 0x800 and is 160 byte
+    localparam bit [31:0] DbgAddrRange              = 32'h0000_1000; // Debug module uses 4KiB
 
 
     localparam int unsigned NumPeriphRules  = 7;
@@ -185,11 +185,10 @@ package soc_pkg;
     // Supported boundary scan register length for the fabric fpga
     // The bsr length will limit the cache to 8 lines for None and external and 2 lines for Internal and All
     typedef enum logic [1:0] {
-        None,       // No bsr is implemented run everything through the bypass register (0 bit)
-        External,   // Only the bsr for the west IOs is implemented (64 bit)
-        Internal,   // Only the bsr for the internal connections (cpu irq, cpu xif, cpu obi) are implemented (245 bit)
-        All         // External and internal bsr are implemented (309 bit)
+        External = 2'b01,   // BSR for the west IOs is implemented (64 bit)
+        Internal = 2'b10    // BSR for the internal connections (cpu irq, cpu xif, cpu obi) are implemented (245 bit)
     } supported_bsr_e;
 
-    localparam supported_bsr_e EnabledBSRLength = None;
+    // Enable BSR for eFPGA
+    localparam logic EnableBSR = 1;
 endpackage

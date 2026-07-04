@@ -10,16 +10,14 @@ module fpga_dm import soc_pkg::*; #(
     output logic        clk_o,
 
     // JTAG tap
-    input  logic        tck_i,
+    input  logic        jclk_rising_i,
+    input  logic        jclk_falling_i,
     input  logic        tms_i,
-    input  logic        trst_ni,
+    input  logic        trst_n_sync_i,
     input  logic        td_i,
     output logic        td_o,
 
     // Functions
-    // EJTAG
-    output logic        en_jtag_receiver_o,
-
     // ISC_PROGRAM
     output logic [31:0] jtag_bitstream_o,
     output logic        jtag_bitstream_valid_o,
@@ -27,6 +25,14 @@ module fpga_dm import soc_pkg::*; #(
     input  logic        fabric_configured_i,
     input  logic        fabric_bitstream_valid_i,
     input  logic [31:0] fabric_bitstream_data_i,
+
+    // USERCODE
+    output logic [31:0] usercode_o,
+
+    // JTAG config
+    output logic [2:0]  jtag_config_read_cpu_o,
+    input  logic        jtag_config_valid_cpu_i,
+    input  logic [2:0]  jtag_config_write_cpu_i,
 
     // Boundary scan registers
     // GPIOs
@@ -90,38 +96,30 @@ module fpga_dm import soc_pkg::*; #(
 );
     localparam logic [31:0] BITFILE_START = 32'h00AAFF01;
 
-    logic clk_fabric_m, testmode, clk_enable;
+    logic clk_enable;
 
-    if (EnabledBSRLength == None) begin
+    if (EnableBSR) begin
+        // Gate the input clock with the enable signal to create an intest clk
+        sg13g2_lgcp_1 i_clk_gate (
+            .CLK      ( clk_i      ),
+            .GATE     ( clk_enable ),
+            .GCLK     ( clk_o      )
+        );
+    end
+    else begin // TODO correct clk tree gen
         assign clk_o = clk_i;
     end
-    else begin
-        // Mux FPGA and tclk to create a glitch free intest clk if desired
-        tc_clk_mux2 i_dft_tck_mux (
-            .clk0_i    ( clk_i        ),
-            .clk1_i    ( tck_i        ),
-            .clk_sel_i ( testmode     ),
-            .clk_o     ( clk_fabric_m )
-        );
 
-        // Gate the input clock with the enable signal to create an intest clk
-        tc_clk_gating i_clk_gate (
-            .clk_i     ( clk_fabric_m ),
-            .en_i      ( clk_enable   ),
-            .clk_o     ( clk_o        )
-        );
-    end
-
-    // ejtag controls "enable jtag" alternate pinout function. It is only ever reset by trst. 
-    logic ejtag_d, ejtag_q, ejtag_valid;
+    // JTAG config select bsr & enable jtag interface
+    logic [2:0] jtag_config_q, jtag_config_d, jtag_config_read_tap, jtag_config_write_tap;
+    logic jtag_config_valid_tap;
     // ISC Program
-    logic        isc_pdata_valid, isc_ext_prog, isc_ext_conf;
-    logic [31:0] isc_pdata;
+    logic isc_ext_prog, isc_ext_conf;
     // USERCODE
-    logic [31:0] jtag_usercode_q, usercode_q;
+    logic [31:0] usercode_q; //, usercode_tap;
     logic        usercode_valid_d, usercode_valid_q;
     // Boundary scan registers
-    logic tck_n, dm_clear;
+    logic dm_clear;
     logic mode1, mode2, mode5, mode6, highZ;
     logic boundary_scan_tdi, boundary_scan_tdo;
     logic capture_bsr_select, shift_bsr_select, update_bsr_select;
@@ -132,14 +130,15 @@ module fpga_dm import soc_pkg::*; #(
     fpga_dm_jtag_tap #(
         .IdcodeValue ( GreyhoundJtagIdCodeFPGA )
     ) i_dm_jtag_tap (
-        // JTAG tap 
-        .tck_i,
+        // JTAG tap
+        .clk_i,
+        .jclk_rising_i,
+        .jclk_falling_i,
         .tms_i,
-        .trst_ni,
+        .trst_n_sync_i,
         .td_i,
         .td_o,
         // Boundary scan registers
-        .tck_no               ( tck_n              ),
         .mode1_o              ( mode1              ),
         .mode2_o              ( mode2              ),
         .mode5_o              ( mode5              ),
@@ -150,101 +149,73 @@ module fpga_dm import soc_pkg::*; #(
         .capture_bsr_select_o ( capture_bsr_select ),
         .shift_bsr_select_o   ( shift_bsr_select   ),
         .update_bsr_select_o  ( update_bsr_select  ),
-        .testmode_o           ( testmode           ),
         .testmode_clk_pulse_o ( clk_enable         ),
         .dm_rst_o             ( dm_clear           ),
         // Control if jtag interface is enabled
-        .ejtag_o        ( ejtag_d     ),
-        .ejtag_valid_o  ( ejtag_valid ),
-        .ejtag_i        ( ejtag_q     ),
+        .config_valid_tap_o ( jtag_config_valid_tap ),
+        .config_write_tap_o ( jtag_config_write_tap ),
+        .config_read_tap_i  ( jtag_config_read_tap  ),       
         // Usercode
-        .usercode_i     ( jtag_usercode_q  ),
+        // .usercode_i     ( usercode_tap ),
+        .usercode_i        ( usercode_o ),
         // Jtag programming data
-        .isc_pdata_valid_o ( isc_pdata_valid ),
-        .isc_pdata_o       ( isc_pdata       ),
-        .isc_ext_prog_i    ( isc_ext_prog    ),
-        .isc_ext_conf_i    ( isc_ext_conf    )
+        .isc_pdata_valid_o ( jtag_bitstream_valid_o ),
+        .isc_pdata_o       ( jtag_bitstream_o       ),
+        .isc_ext_prog_i    ( isc_ext_prog           ),
+        .isc_ext_conf_i    ( isc_ext_conf           )
     );
 
     // ----------------
     // USERCODE
     // ----------------
-    logic fabric_bitstream_valid_q;
-    logic [31:0] fabric_bitstream_data_q;
-    always_ff @(posedge clk_i) begin
-        fabric_bitstream_data_q <= fabric_bitstream_data_i; // Pipeline bitstream after mux
-        fabric_bitstream_valid_q <= fabric_bitstream_valid_i;
-    end
-    
-    assign usercode_valid_d = fabric_bitstream_valid_q & (fabric_bitstream_data_q == BITFILE_START);
     always_ff @(posedge clk_i, negedge rst_ni) begin
         if (!rst_ni) begin
             usercode_q       <= '0;
             usercode_valid_q <= 1'b0;
+            // usercode_tap     <= '0;
+            usercode_o       <= '0;
         end else begin
-            if (usercode_valid_q & fabric_bitstream_valid_q) begin
-                usercode_q <= fabric_bitstream_data_q;
-            end
+            // usercode_tap <= usercode_q; // Pipeline usercode to prevent hold violations
+            usercode_o   <= usercode_q;
 
-            if (fabric_bitstream_valid_q) begin
+            if (usercode_valid_q && fabric_bitstream_valid_i) begin
+                usercode_q <= fabric_bitstream_data_i;
                 usercode_valid_q <= 1'b0;
             end
-            
-            if (usercode_valid_d) begin
+
+            if (fabric_bitstream_valid_i && (fabric_bitstream_data_i == BITFILE_START)) begin
                 usercode_valid_q <= 1'b1;
             end
         end
     end
 
-    // Sync whole usercode into tclk domain, this will never be used faster than 2 tclk cycles, and if used faster the result is undefined anyway...
-    // after changing usercode_q (because of the IEEE1149.1 state machine and fabric programming taking many cycles)
-    always_ff @(posedge tck_i) begin
-        jtag_usercode_q <= usercode_q;
-    end
-
     // ----------------
-    // EJTAG
+    // JTAG config ([Internal, External, Enable])
     // ----------------
-    always_ff @(posedge tck_i or negedge trst_ni) begin
-        if (!trst_ni) begin
-            ejtag_q <= 1'b0;
+    always_ff @(posedge clk_i) begin
+        if (!trst_n_sync_i) begin
+            jtag_config_q <= 1'b0;
         end else begin
-            if (ejtag_valid) begin
-                ejtag_q <= ejtag_d;
+            if (jtag_config_valid_tap) begin
+                jtag_config_q <= jtag_config_write_tap;
+            end
+
+            if (jtag_config_valid_cpu_i) begin
+                jtag_config_q <= jtag_config_write_cpu_i;
             end
         end
     end
-
-    // Sync en_jtag_receiver
-    logic [1:0] en_jtag_receiver_d;
-    always_ff @(posedge clk_i) begin
-        en_jtag_receiver_d <= {en_jtag_receiver_d[0], ejtag_q};
-    end
-    assign en_jtag_receiver_o = en_jtag_receiver_d[1];
+    assign jtag_config_read_cpu_o = jtag_config_q;
+    assign jtag_config_read_tap   = jtag_config_q;
 
     // ----------------
     // PROGRAM
     // ----------------
-    cdc_2phase_clearable #(.T(logic [31:0])) i_cdc_jtag_out (
-        .src_rst_ni  ( trst_ni                ),
-        .src_clear_i ( dm_clear               ),
-        .src_clk_i   ( tck_i                  ),
-        .src_data_i  ( isc_pdata              ),
-        .src_valid_i ( isc_pdata_valid        ),
-
-        .dst_rst_ni  ( rst_ni                 ),
-        .dst_clear_i ( 1'b0                   ),
-        .dst_clk_i   ( clk_i                  ),
-        .dst_data_o  ( jtag_bitstream_o       ),
-        .dst_valid_o ( jtag_bitstream_valid_o ),
-        .dst_ready_i ( 1'b1                   )
-    );
-
-    // Sync fabric_configured_i and fabric_busy_i as single pulse
+    // fabric_configured_i and fabric_busy_i as single pulse
     logic [2:0] isc_ext_prog_d;
     logic [2:0] isc_ext_conf_d;
-    always_ff @(posedge tck_i, negedge trst_ni) begin
-        if (!trst_ni) begin
+    always_ff @(posedge clk_i) begin
+        if (!trst_n_sync_i) begin
             isc_ext_prog_d <= '0;
             isc_ext_conf_d <= '0;
         end
@@ -265,14 +236,52 @@ module fpga_dm import soc_pkg::*; #(
     //         96 bit obi interface (fabric_obi_req_i, fabric_obi_we_i, fabric_obi_be_i, fabric_obi_addr_i, fabric_obi_wdata_i,
     //                               fabric_obi_gnt_o, fabric_obi_rvalid_o, fabric_obi_rdata_o)
     // West IO (64 bit)
-    wire boundary_scan_io_west_td [FABRIC_NUM_IO_WEST:0];
-    if ((EnabledBSRLength == External) || (EnabledBSRLength == All)) begin
-        assign boundary_scan_io_west_td[0] = boundary_scan_tdo;
+    logic boundary_scan_io_west_td [FABRIC_NUM_IO_WEST:0];
+    logic mode2_external, mode5_external, mode6_external, highZ_external, mode1_internal, mode2_internal, highZ_internal;
+    logic         boundary_scan_irq_td [4:0];
+    logic         boundary_scan_custom_instr_in_td [101:0];
+    logic [100:0] boundary_scan_custom_instr_in_packed [1:0];
+    logic         boundary_scan_custom_instr_out_td [44:0];
+    logic [43:0]  boundary_scan_custom_instr_out_packed [1:0];
+    logic         boundary_scan_obi_periph_in_td [62:0];
+    logic [61:0]  boundary_scan_obi_periph_in_packed [1:0];
+    logic         boundary_scan_obi_periph_out_td [34:0];
+    logic [33:0]  boundary_scan_obi_periph_out_packed [1:0];
+    
+    if (EnableBSR) begin
+        always_comb begin : BSR_IN_MUX
+            case (jtag_config_q[2:1])
+                External: begin
+                    boundary_scan_io_west_td[0] = boundary_scan_tdo;
+                    boundary_scan_irq_td[0]     = '0;
+                end
+                Internal: begin
+                    boundary_scan_io_west_td[0] = '0;
+                    boundary_scan_irq_td[0]     = boundary_scan_tdo;
+                end
+                (External|Internal): begin
+                    boundary_scan_io_west_td[0] = boundary_scan_tdo;
+                    boundary_scan_irq_td[0]     = boundary_scan_io_west_td[FABRIC_NUM_IO_WEST];
+                end
+                default: begin
+                    boundary_scan_io_west_td[0] = '0;
+                    boundary_scan_irq_td[0]     = '0;
+                end
+            endcase
+        end
+
+        // West IO
+        assign mode2_external = mode2 &&  (jtag_config_q[2:1] inside {External, (External|Internal)});
+        assign mode5_external = mode5 &&  (jtag_config_q[2:1] inside {External, (External|Internal)});
+        assign mode6_external = mode6 || !(jtag_config_q[2:1] inside {External, (External|Internal)});
+        assign highZ_external = highZ &&  (jtag_config_q[2:1] inside {External, (External|Internal)});
+
         for (genvar i = 0; i<FABRIC_NUM_IO_WEST; i++) begin : BSR_IO_WEST
             fpga_boundary_cell_inout fpga_boundary_cell_io_west (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -283,10 +292,10 @@ module fpga_dm import soc_pkg::*; #(
                 .output_data_i   ( fabric_output_data_i[i]   ),
                 .input_data_o    ( fabric_input_data_o[i]    ),
                 // Mode configuration
-                .mode2_i ( mode2 ),
-                .mode5_i ( mode5 ),
-                .mode6_i ( mode6 ),
-                .highZ_i ( highZ ),
+                .mode2_i ( mode2_external ),
+                .mode5_i ( mode5_external ),
+                .mode6_i ( mode6_external ),
+                .highZ_i ( highZ_external ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_io_west_td[i]   ),
                 .td_o ( boundary_scan_io_west_td[i+1] ),
@@ -296,33 +305,18 @@ module fpga_dm import soc_pkg::*; #(
                 .enable_pin_o ( fabric_enable_pin_o[i] )
             );
         end
-    end
-    else begin
-        assign fabric_enable_pin_o = fabric_output_enable_i;
-        assign fabric_pin_o        = fabric_output_data_i;
-        assign fabric_input_data_o = fabric_pin_i;
-    end
 
-    if (EnabledBSRLength == External) begin
-        assign boundary_scan_tdi = boundary_scan_io_west_td[FABRIC_NUM_IO_WEST];
-    end
+        // CPU_IRQ (4 bit)
+        assign mode1_internal = mode1 && (jtag_config_q[2:1] inside {Internal, (External|Internal)});
+        assign mode2_internal = mode2 && (jtag_config_q[2:1] inside {Internal, (External|Internal)});
+        assign highZ_internal = highZ && (jtag_config_q[2:1] inside {Internal, (External|Internal)});
 
-    // CPU_IRQ (4 bit)
-    wire boundary_scan_irq_td [4:0];
-    if (EnabledBSRLength == Internal) begin
-        assign boundary_scan_irq_td[0] = boundary_scan_tdo;
-    end
-
-    if (EnabledBSRLength == All) begin
-        assign boundary_scan_irq_td[0] = boundary_scan_io_west_td[FABRIC_NUM_IO_WEST];
-    end
-
-    if ((EnabledBSRLength == Internal) || (EnabledBSRLength == All)) begin
         for (genvar i = 0; i<4; i++) begin : BSR_CPU_IRQ
             fpga_boundary_cell_output fpga_boundary_cell_out_irq (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -331,8 +325,8 @@ module fpga_dm import soc_pkg::*; #(
                 // System logic connection
                 .output_data_i ( fabric_irq_i[i] ),
                 // Mode configuration
-                .mode1_i ( mode1 ),
-                .highZ_i ( highZ ),
+                .mode1_i ( mode1_internal ),
+                .highZ_i ( highZ_internal ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_irq_td[i]   ),
                 .td_o ( boundary_scan_irq_td[i+1] ),
@@ -340,24 +334,18 @@ module fpga_dm import soc_pkg::*; #(
                 .pin_o ( fabric_irq_o[i] )
             );
         end
-    end
-    else begin
-        assign fabric_irq_o = fabric_irq_i;
-    end
-    
-    // CUSTOM_INSTRUCTION (145 bit)
-    wire boundary_scan_custom_instr_in_td [101:0];
-    wire [101:0] boundary_scan_custom_instr_in_packed [1:0];
-    if ((EnabledBSRLength == Internal) || (EnabledBSRLength == All)) begin
+
+        // CUSTOM_INSTRUCTION (145 bit)
         // Pack and unpack instruction input
         assign boundary_scan_custom_instr_in_packed[0] = {fabric_issue_valid_i, fabric_issue_instr_i, fabric_issue_op0_i, fabric_issue_op1_i, fabric_issue_id_i};
         assign {fabric_issue_valid_o, fabric_issue_instr_o, fabric_issue_op0_o, fabric_issue_op1_o, fabric_issue_id_o} = boundary_scan_custom_instr_in_packed[1];
         assign boundary_scan_custom_instr_in_td[0] = boundary_scan_irq_td[4];
         for (genvar i = 0; i<101; i++) begin : BSR_CUSTOM_INSTRUCTION_INPUT
             fpga_boundary_cell_input fpga_boundary_cell_in_custom_instruction (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -366,7 +354,7 @@ module fpga_dm import soc_pkg::*; #(
                 // System logic connection
                 .input_data_o ( boundary_scan_custom_instr_in_packed[1][i] ),
                 // Mode configuration
-                .mode2_i ( mode2 ),
+                .mode2_i ( mode2_internal ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_custom_instr_in_td[i]   ),
                 .td_o ( boundary_scan_custom_instr_in_td[i+1] ),
@@ -374,27 +362,17 @@ module fpga_dm import soc_pkg::*; #(
                 .pin_i ( boundary_scan_custom_instr_in_packed[0][i] )
             );
         end
-    end
-    else begin
-        assign fabric_issue_valid_o = fabric_issue_valid_i;
-        assign fabric_issue_instr_o = fabric_issue_instr_i;
-        assign fabric_issue_op0_o   = fabric_issue_op0_i;
-        assign fabric_issue_op1_o   = fabric_issue_op1_i;
-        assign fabric_issue_id_o    = fabric_issue_id_i;
-    end
 
-    wire boundary_scan_custom_instr_out_td [44:0];
-    wire [44:0] boundary_scan_custom_instr_out_packed [1:0];
-    if ((EnabledBSRLength == Internal) || (EnabledBSRLength == All)) begin
         // Pack and unpack instruction output
         assign boundary_scan_custom_instr_out_packed[0] = {fabric_issue_ready_i, fabric_issue_accept_i, fabric_result_valid_i, fabric_result_id_i, fabric_result_rd_i, fabric_result_i};
         assign {fabric_issue_ready_o, fabric_issue_accept_o, fabric_result_valid_o, fabric_result_id_o, fabric_result_rd_o, fabric_result_o} = boundary_scan_custom_instr_out_packed[1];
         assign boundary_scan_custom_instr_out_td[0] = boundary_scan_custom_instr_in_td[101];
         for (genvar i = 0; i<44; i++) begin : BSR_CUSTOM_INSTRUCTION_OUTPUT
             fpga_boundary_cell_output fpga_boundary_cell_out_custom_instruction (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -403,8 +381,8 @@ module fpga_dm import soc_pkg::*; #(
                 // System logic connection
                 .output_data_i ( boundary_scan_custom_instr_out_packed[0][i] ),
                 // Mode configuration
-                .mode1_i ( mode1 ),
-                .highZ_i ( highZ ),
+                .mode1_i ( mode1_internal ),
+                .highZ_i ( highZ_internal ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_custom_instr_out_td[i]   ),
                 .td_o ( boundary_scan_custom_instr_out_td[i+1] ),
@@ -412,29 +390,18 @@ module fpga_dm import soc_pkg::*; #(
                 .pin_o ( boundary_scan_custom_instr_out_packed[1][i] )
             );
         end
-    end
-    else begin
-        assign fabric_issue_ready_o  = fabric_issue_ready_i;
-        assign fabric_issue_accept_o = fabric_issue_accept_i;
-        assign fabric_result_valid_o = fabric_result_valid_i;
-        assign fabric_result_id_o    = fabric_result_id_i;
-        assign fabric_result_rd_o    = fabric_result_rd_i;
-        assign fabric_result_o       = fabric_result_i;
-    end
 
-    // OBI_PERIPHERAL (96 bit)
-    wire boundary_scan_obi_periph_in_td [62:0];
-    wire [62:0] boundary_scan_obi_periph_in_packed [1:0];
-    if ((EnabledBSRLength == Internal) || (EnabledBSRLength == All)) begin
+        // OBI_PERIPHERAL (96 bit)
         // Pack and unpack instruction input
         assign boundary_scan_obi_periph_in_packed[0] = {fabric_obi_req_i, fabric_obi_we_i, fabric_obi_be_i, fabric_obi_addr_i, fabric_obi_wdata_i};
         assign {fabric_obi_req_o, fabric_obi_we_o, fabric_obi_be_o, fabric_obi_addr_o, fabric_obi_wdata_o} = boundary_scan_obi_periph_in_packed[1];
         assign boundary_scan_obi_periph_in_td[0] = boundary_scan_custom_instr_out_td[44];
         for (genvar i = 0; i<62; i++) begin : BSR_OBI_PERIPHERAL_INPUT
             fpga_boundary_cell_input fpga_boundary_cell_in_custom_instruction (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -443,7 +410,7 @@ module fpga_dm import soc_pkg::*; #(
                 // System logic connection
                 .input_data_o ( boundary_scan_obi_periph_in_packed[1][i] ),
                 // Mode configuration
-                .mode2_i ( mode2 ),
+                .mode2_i ( mode2_internal ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_obi_periph_in_td[i]   ),
                 .td_o ( boundary_scan_obi_periph_in_td[i+1] ),
@@ -451,27 +418,17 @@ module fpga_dm import soc_pkg::*; #(
                 .pin_i ( boundary_scan_obi_periph_in_packed[0][i] )
             );
         end
-    end
-    else begin
-        assign fabric_obi_req_o   = fabric_obi_req_i;
-        assign fabric_obi_we_o    = fabric_obi_we_i;
-        assign fabric_obi_be_o    = fabric_obi_be_i;
-        assign fabric_obi_addr_o  = fabric_obi_addr_i;
-        assign fabric_obi_wdata_o = fabric_obi_wdata_i;
-    end
 
-    wire boundary_scan_obi_periph_out_td [34:0];
-    wire [34:0] boundary_scan_obi_periph_out_packed [1:0];
-    if ((EnabledBSRLength == Internal) || (EnabledBSRLength == All)) begin
         // Pack and unpack instruction output
         assign boundary_scan_obi_periph_out_packed[0] = {fabric_obi_gnt_i, fabric_obi_rvalid_i, fabric_obi_rdata_i};
         assign {fabric_obi_gnt_o, fabric_obi_rvalid_o, fabric_obi_rdata_o} = boundary_scan_obi_periph_out_packed[1];
         assign boundary_scan_obi_periph_out_td[0] = boundary_scan_obi_periph_in_td[62];
         for (genvar i = 0; i<34; i++) begin : BSR_OBI_PERIPHERAL_OUTPUT
             fpga_boundary_cell_output fpga_boundary_cell_out_custom_instruction (
-                .tclk_i   ( tck_i    ),
-                .tclk_ni  ( tck_n    ),
-                .trst_ni  ( trst_ni  ),
+                .clk_i,
+                .jclk_rising_i,
+                .jclk_falling_i,
+                .trst_n_sync_i,
                 .tclear_i ( dm_clear ),
                 // Gated clk signals
                 .capture_bsr_select_i ( capture_bsr_select ),
@@ -480,8 +437,8 @@ module fpga_dm import soc_pkg::*; #(
                 // System logic connection
                 .output_data_i ( boundary_scan_obi_periph_out_packed[0][i] ),
                 // Mode configuration
-                .mode1_i ( mode1 ),
-                .highZ_i ( highZ ),
+                .mode1_i ( mode1_internal ),
+                .highZ_i ( highZ_internal ),
                 // Daisy chain connection
                 .td_i ( boundary_scan_obi_periph_out_td[i]   ),
                 .td_o ( boundary_scan_obi_periph_out_td[i+1] ),
@@ -490,15 +447,49 @@ module fpga_dm import soc_pkg::*; #(
             );
         end
 
-        assign boundary_scan_tdi = boundary_scan_obi_periph_out_td[34];
+        always_comb begin : BSR_OUT_MUX
+            case (jtag_config_q[2:1])
+                External:            boundary_scan_tdi = boundary_scan_io_west_td[FABRIC_NUM_IO_WEST];
+                Internal:            boundary_scan_tdi = boundary_scan_obi_periph_out_td[34];
+                (External|Internal): boundary_scan_tdi = boundary_scan_obi_periph_out_td[34];
+                default:             boundary_scan_tdi = boundary_scan_tdo;
+            endcase
+        end
     end
     else begin
+        // West IO
+        assign fabric_enable_pin_o = fabric_output_enable_i;
+        assign fabric_pin_o        = fabric_output_data_i;
+        assign fabric_input_data_o = fabric_pin_i;
+
+        // CPU_IRQ
+        assign fabric_irq_o = fabric_irq_i;
+
+        // CUSTOM_INSTRUCTION
+        assign fabric_issue_valid_o  = fabric_issue_valid_i;
+        assign fabric_issue_instr_o  = fabric_issue_instr_i;
+        assign fabric_issue_op0_o    = fabric_issue_op0_i;
+        assign fabric_issue_op1_o    = fabric_issue_op1_i;
+        assign fabric_issue_id_o     = fabric_issue_id_i;
+        assign fabric_issue_ready_o  = fabric_issue_ready_i;
+        assign fabric_issue_accept_o = fabric_issue_accept_i;
+        assign fabric_result_valid_o = fabric_result_valid_i;
+        assign fabric_result_id_o    = fabric_result_id_i;
+        assign fabric_result_rd_o    = fabric_result_rd_i;
+        assign fabric_result_o       = fabric_result_i;
+
+        // OBI_PERIPHERAL
+        assign fabric_obi_req_o    = fabric_obi_req_i;
+        assign fabric_obi_we_o     = fabric_obi_we_i;
+        assign fabric_obi_be_o     = fabric_obi_be_i;
+        assign fabric_obi_addr_o   = fabric_obi_addr_i;
+        assign fabric_obi_wdata_o  = fabric_obi_wdata_i;
         assign fabric_obi_gnt_o    = fabric_obi_gnt_i;
         assign fabric_obi_rvalid_o = fabric_obi_rvalid_i;
         assign fabric_obi_rdata_o  = fabric_obi_rdata_i;
-    end
 
-    if (EnabledBSRLength == None) begin
+        // BSR
         assign boundary_scan_tdi = '0;
     end
+
 endmodule
