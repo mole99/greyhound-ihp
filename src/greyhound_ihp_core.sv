@@ -144,7 +144,7 @@ module greyhound_ihp_core (
     // WARMBOOT
     wire        fabric_warmboot_trigger;
     wire  [3:0] fabric_warmboot_slot;
-    wire        fabric_warmboot_reset_i;
+    // wire        fabric_warmboot_reset_i;
 
     // CPU_IRQ
     wire  [3:0] fabric_irq_soc;
@@ -435,7 +435,7 @@ module greyhound_ihp_core (
         .FrameStrobe_o      (FrameStrobe)
     );
 
-    assign fabric_warmboot_reset_i = fabric_config_busy;
+    // assign fabric_warmboot_reset_i = fabric_config_busy;
 
     /*(* keep *) fabric_wrapper fabric_wrapper (
         .clk_i,

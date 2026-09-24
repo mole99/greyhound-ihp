@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: © 2025 Leo Moser <leo.moser@pm.me>
 // SPDX-License-Identifier: Apache-2.0
+// SPDX-FileContributor: Modified by Stefan Huwar <stefan.huwar@gmail.com>
 
 `timescale 1 ns / 1 ps
 `default_nettype none
@@ -66,6 +67,43 @@ module greyhound_ihp_top_tb;
     // Pull down z to 0
     //assign (pull1, pull0) io_fpga_miso_PAD = 1'b0;
     
+    `elsif SIM_JTAG_OPENOCD
+    // JTAG OpenOCD simulation shim
+    reg reset_SimJTAG;
+    reg [5:0] cnt;
+
+    initial cnt = '0;
+
+    always @(posedge io_clock_PAD, negedge io_reset_PAD) begin
+        if (!io_reset_PAD) begin
+            if (cnt < 6'd50) begin
+                cnt <= cnt+1;
+                reset_SimJTAG <= '0;
+            end
+            else reset_SimJTAG <= '1;
+        end
+        else begin
+            reset_SimJTAG <= '1;
+            cnt <= '0;
+        end
+    end
+
+    SimJTAG #(
+        .TICK_DELAY (4), // 5MHz tclk
+        .PORT(9999)
+    ) i_sim_jtag (
+        .clock                ( io_clock_PAD         ),
+        .reset                ( ~reset_SimJTAG       ),
+        .enable               ( 1'b1                 ),
+        .init_done            ( reset_SimJTAG        ),
+        .jtag_TCK             ( io_fpga_sclk_PAD     ),
+        .jtag_TMS             ( io_fpga_cs_n_PAD     ),
+        .jtag_TDI             ( io_fpga_mosi_PAD     ),
+        .jtag_TRSTn           ( io_fpga_mode_PAD     ),
+        .jtag_TDO_data        ( io_fpga_miso_PAD     ),
+        .jtag_TDO_driven      ( 1'b1                 ),
+        .exit                 (  )
+    );
     `else
 
     assign io_fpga_cs_n_PAD = 1'b1;

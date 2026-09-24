@@ -61,7 +61,7 @@ module controller_io_interface (
     // Due to lack of pins fpga_mode_i is double used
 
     // Sync mode pin
-    logic [1:0] mode_d;
+    (* async_reg = "true" *) logic [1:0] mode_d;
     logic mode_sync;
     always_ff @(posedge clk_i) begin
         mode_d <= {mode_d[0], mode_i};
@@ -73,7 +73,7 @@ module controller_io_interface (
     assign jtag_trst_n_sync_o = (en_jtag_receiver_i | !rst_n_sync_i) ? mode_sync : 1'b1;
 
     // Create synced clk
-    logic [2:0] c_clk_d;
+    (* async_reg = "true" *) logic [2:0] c_clk_d;
     always_ff @(posedge clk_i) begin
         if (!jtag_trst_n_sync_o) begin
             c_clk_d <= '0;
@@ -87,7 +87,7 @@ module controller_io_interface (
     assign c_clk_rising_o  = !c_clk_d[2] && c_clk_d[1];
 
     // Sync select_i
-    logic [1:0] select_d;
+    (* async_reg = "true" *) logic [1:0] select_d;
     logic select_sync;
     always_ff @(posedge clk_i) begin
         select_d <= {select_d[0], select_i};
@@ -95,7 +95,7 @@ module controller_io_interface (
     assign select_sync = select_d[1];
 
     // Sync pico_i
-    logic [1:0] pico_d;
+    (* async_reg = "true" *) logic [1:0] pico_d;
     logic pico_sync;
     always_ff @(posedge clk_i) begin
         pico_d <= {pico_d[0], pico_i};

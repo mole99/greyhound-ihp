@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: Modified by Stefan Huwar <stefan.huwar@gmail.com>
 
-#include "../../ip/riscv-dbg/tb/remote_bitbang/sim_jtag.c"
+#include "../../../ip/riscv-dbg/tb/remote_bitbang/sim_jtag.c"
 #include <vpi_user.h>
 
 // Icarus verilog only supports VPI no DPI-C

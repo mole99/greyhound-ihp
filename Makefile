@@ -89,42 +89,44 @@ help: ## Show this help message
 clone-pdk: $(PDK_ROOT)/$(PDK) ## Clone the ihp-sg13g2 PDK variant via ciel
 .PHONY: clone-pdk
 
-# Get the fabric names
-FABRICS :=  $(patsubst fabrics/%,%,$(wildcard fabrics/*)) 
-
 clean-tiles:
 	$(MAKE) -C ip/fabulous-tiles clean
 	$(MAKE) -C ip/extra-tiles clean
-	rm -f build_tiles.lock.a
+	rm -f build_tiles.lock
 .PHONY: clean-tiles
 
-rebuild-tiles: clean-tiles
-rebuild-tiles: build_tiles.lock.a
-.PHONY: rebuild-tiles
-
-build_tiles.lock.a: ip/fabulous-tiles/Makefile ip/extra-tiles/Makefile
+build-tiles:
 	$(MAKE) -C ip/fabulous-tiles all
 	$(MAKE) -C ip/extra-tiles all
+.PHONY: build-tiles
+
+build_tiles.lock: ip/fabulous-tiles/Makefile ip/extra-tiles/Makefile
+	$(MAKE) build-tiles
 	touch $@
+
+# Get the fabric names
+FABRICS :=  $(patsubst fabrics/%,%,$(wildcard fabrics/*)) 
+
+clean-fabric:
+	rm -rf $(foreach fabric,$(FABRICS),fabrics/$(fabric)/macro fabrics/$(fabric)/runs)
+	rm -f build_fabric.lock
+.PHONY: clean-fabric
 
 build-fabric: $(FABRICS)
 .PHONY: build-fabric
 
-build_fabric.lock.a: Makefile
+build_fabric.lock: $(addsuffix /config.yaml,$(addprefix fabrics/,$(FABRICS))) $(addsuffix /constraints.pcf,$(addprefix fabrics/,$(FABRICS))) $(addsuffix /classic_fabric_greyhound.csv,$(addprefix fabrics/,$(FABRICS)))
 	$(MAKE) build-fabric
 	touch $@
 
-convert-slang: clone-pdk
-convert-slang: build_tiles.lock.a
-convert-slang: build_fabric.lock.a
-convert-slang: tb/greyhound_soc_dbg_tb/sim_build/remote_bitbang.vpi
+convert-slang: clone-pdk build_tiles.lock build_fabric.lock src/debug/tb/remote_bitbang.vpi
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CORE_FILES)" TOP=greyhound_soc OUTFILE=src/soc/greyhound_soc_slang.sv yosys -m slang yosys.tcl
 	PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) SLANG_FILES="$(CHIP_FILES)" TOP=$(TOP) OUTFILE=src/$(TOP)_slang.sv yosys -m slang yosys.tcl
 .PHONY: convert-slang
 
-tb/greyhound_soc_dbg_tb/sim_build/remote_bitbang.vpi: ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c tb/greyhound_soc_dbg_tb/sim_jtag_wrapper.c
+src/debug/tb/remote_bitbang.vpi: ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c src/debug/tb/sim_jtag_wrapper.c
 	mkdir -p $(@D)
-	cd $(@D) && iverilog-vpi ../../../ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c ../sim_jtag_wrapper.c --name=remote_bitbang
+	cd $(@D) && iverilog-vpi ../../../ip/riscv-dbg/tb/remote_bitbang/remote_bitbang.c sim_jtag_wrapper.c --name=remote_bitbang
 
 # Fabric
 
@@ -200,11 +202,13 @@ sim-fabric-view: ## View fabric simulation waveforms in GTKWave
 sim-soc: ## Run SoC RTL simulation with cocotb
 	cd tb/greyhound_soc_tb; TESTCASE=hello_world PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
 	cd tb/greyhound_soc_tb; TESTCASE=custom_instruction PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
+	cd tb/greyhound_soc_tb; TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
 .PHONY: sim
 
 sim-soc-gl: $(PDK_ROOT)/$(PDK) ## Run SoC gate-level simulation with cocotb
 	cd tb/greyhound_soc_tb; GL=1 TESTCASE=hello_world PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
 	cd tb/greyhound_soc_tb; GL=1 TESTCASE=custom_instruction PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
+	cd tb/greyhound_soc_tb; GL=1 TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_soc_tb.py
 .PHONY: sim-gl
 
 sim-soc-view: ## View SoC simulation waveforms in GTKWave
@@ -222,8 +226,18 @@ sim-chip: ## Run chip RTL simulation with cocotb
 	cd tb/greyhound_ihp_top_tb; TESTCASE=fpga_peripheral_sram PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=fpga_irq PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=fpga_blinky PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_enable PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_enable_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_sample PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_extest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_intest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_isc PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=bitstream_upload_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 .PHONY: sim
 
+# TODO run JTAG testcases in GL
 sim-chip-gl: $(PDK_ROOT)/$(PDK) ## Run chip gate-level simulation with cocotb
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_all_ones PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
@@ -234,6 +248,16 @@ sim-chip-gl: $(PDK_ROOT)/$(PDK) ## Run chip gate-level simulation with cocotb
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_peripheral_sram PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_irq PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_blinky PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_enable PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_enable_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_sample PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_extest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_intest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_isc PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=bitstream_upload_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 .PHONY: sim-gl
 
 sim-chip-view: ## View chip simulation waveforms in GTKWave
@@ -242,3 +266,7 @@ sim-chip-view: ## View chip simulation waveforms in GTKWave
 
 tapeout: librelane
 .PHONY: tapeout
+
+clean: clean-tiles clean-fabric
+	rm -rf librelane/runs
+.PHONY: clean

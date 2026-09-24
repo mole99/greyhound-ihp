@@ -90,6 +90,19 @@ module greyhound_soc_tb;
     logic [ 4:0] result_rd_o;
     logic [31:0] result_o;
 
+    // jtag openocd bridge signals
+    logic sim_jtag_tck;
+    logic sim_jtag_tck_rising;
+    logic sim_jtag_tck_falling;
+    logic sim_jtag_tms;
+    logic sim_jtag_tdi;
+    logic sim_jtag_trstn;
+    logic sim_jtag_tdo;
+    logic sim_jtag_enable;
+
+    logic [2:0]  jtag_config_d, jtag_config_q;
+    logic        jtag_config_valid;
+
     greyhound_soc i_greyhound_soc
     (
         `ifdef USE_POWER_PINS
@@ -173,12 +186,45 @@ module greyhound_soc_tb;
         .fetch_enable_i,
         .core_sleep_o,
 
-        .jtag_tck_i     (  ),
-        .jtag_tdi_i     (  ),
-        .jtag_tdo_o     (  ),
-        .jtag_tms_i     (  ),
-        .jtag_trst_ni   ( rst_ni )
+        // JTAG
+        .jclk_i             ( clk_i                ),
+        .jclk_rising_i      ( sim_jtag_tck_rising  ),
+        .jclk_falling_i     ( sim_jtag_tck_falling ),
+        .jtag_tdi_i         ( sim_jtag_tdi         ),
+        .jtag_tdo_o         ( sim_jtag_tdo         ),
+        .jtag_tms_i         ( sim_jtag_tms         ),
+        .jtag_trst_n_sync_i ( sim_jtag_trstn       ),
+
+        .jtag_usercode_i     ( 32'h00C0FFEE      ),
+        .jtag_config_i       ( jtag_config_q     ),
+        .jtag_config_valid_o ( jtag_config_valid ),
+        .jtag_config_o       ( jtag_config_d     )
     );
+
+    logic sim_jtag_tck_prev;
+
+    always_ff @(posedge clk_i) begin
+        if (!rst_ni) begin
+            jtag_config_q     <= '0;
+            sim_jtag_tck_prev <= '0;
+        end else begin
+            sim_jtag_tck_prev <= sim_jtag_tck;
+            if (jtag_config_valid) jtag_config_q <= jtag_config_d;
+        end
+    end
+
+    always_ff @(posedge clk_i) begin
+        if (!rst_ni) begin
+            sim_jtag_tck_rising  <= '0;
+            sim_jtag_tck_falling <= '0;
+        end else begin
+            sim_jtag_tck_rising  <= '0;
+            sim_jtag_tck_falling <= '0;
+
+            if (sim_jtag_tck  && !sim_jtag_tck_prev) sim_jtag_tck_rising  <= '1;
+            if (!sim_jtag_tck && sim_jtag_tck_prev)  sim_jtag_tck_falling <= '1;
+        end
+    end
 
     // R-type instruction decoding
     logic [6:0] opcode;
@@ -261,5 +307,29 @@ module greyhound_soc_tb;
 	    .io2 (flash_io[2]),
 	    .io3 (flash_io[3])
     );
+
+    `ifdef SIM_JTAG_OPENOCD
+        SimJTAG #(
+            .TICK_DELAY (4), // 5MHz tclk
+            .PORT(9999)
+        ) i_sim_jtag (
+            .clock                ( clk_i                ),
+            .reset                ( ~rst_ni              ),
+            .enable               ( 1'b1                 ),
+            .init_done            ( rst_ni               ),
+            .jtag_TCK             ( sim_jtag_tck         ),
+            .jtag_TMS             ( sim_jtag_tms         ),
+            .jtag_TDI             ( sim_jtag_tdi         ),
+            .jtag_TRSTn           ( sim_jtag_trstn       ),
+            .jtag_TDO_data        ( sim_jtag_tdo         ),
+            .jtag_TDO_driven      ( 1'b1                 ),
+            .exit                 (  )
+        );
+    `else
+        assign sim_jtag_tck   = '0;
+        assign sim_jtag_tms   = '0;
+        assign sim_jtag_tdi   = '0;
+        assign sim_jtag_trstn = '0;
+    `endif
 
 endmodule

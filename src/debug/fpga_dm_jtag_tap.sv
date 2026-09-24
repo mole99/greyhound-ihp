@@ -176,12 +176,7 @@ module fpga_dm_jtag_tap import soc_pkg::*; #(
     isc_pdata_valid_o  = 1'b0;
     config_valid_tap_o = 1'b0;
     config_d[(EnableBSR?2:0):0] = config_q[(EnableBSR?2:0):0];
-    if (EnableBSR) begin
-      boundary_scan_o = boundary_scan_i;
-    end
-    else begin
-      boundary_scan_o = 1'b0;
-    end
+    boundary_scan_o = 1'b0;
 
     if (capture_dr) begin
       if (idcode_select)        idcode_d        = IdcodeValue;

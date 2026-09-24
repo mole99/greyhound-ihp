@@ -902,8 +902,8 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
             bitstream_data_o    <= '0;
             warmboot_boot_o   <= 1'b0;
             warmboot_slot_o   <= '0;
-            jtag_config_valid_o <= 1'b0;
-            jtag_config_o       <= 4'b0;
+            jtag_config_valid_o <= '0;
+            jtag_config_o       <= '0;
             
             fabric_config_obi_rsp.rvalid <= 1'b0;
             fabric_config_obi_rsp.r.rdata <= '0;

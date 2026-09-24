@@ -111,13 +111,13 @@ module fpga_dm import soc_pkg::*; #(
     end
 
     // JTAG config select bsr & enable jtag interface
-    logic [2:0] jtag_config_q, jtag_config_d, jtag_config_read_tap, jtag_config_write_tap;
+    logic [2:0] jtag_config_q, jtag_config_read_tap, jtag_config_write_tap;
     logic jtag_config_valid_tap;
     // ISC Program
     logic isc_ext_prog, isc_ext_conf;
     // USERCODE
     logic [31:0] usercode_q; //, usercode_tap;
-    logic        usercode_valid_d, usercode_valid_q;
+    logic        usercode_valid_q;
     // Boundary scan registers
     logic dm_clear;
     logic mode1, mode2, mode5, mode6, highZ;
@@ -194,7 +194,7 @@ module fpga_dm import soc_pkg::*; #(
     // ----------------
     always_ff @(posedge clk_i) begin
         if (!trst_n_sync_i) begin
-            jtag_config_q <= 1'b0;
+            jtag_config_q <= '0;
         end else begin
             if (jtag_config_valid_tap) begin
                 jtag_config_q <= jtag_config_write_tap;
@@ -247,6 +247,7 @@ module fpga_dm import soc_pkg::*; #(
     logic [61:0]  boundary_scan_obi_periph_in_packed [1:0];
     logic         boundary_scan_obi_periph_out_td [34:0];
     logic [33:0]  boundary_scan_obi_periph_out_packed [1:0];
+    logic         boundary_scan_bypass;
     
     if (EnableBSR) begin
         always_comb begin : BSR_IN_MUX
@@ -447,12 +448,22 @@ module fpga_dm import soc_pkg::*; #(
             );
         end
 
+        always_ff @(posedge clk_i) begin : BSR_OFF
+            if (!trst_n_sync_i) begin
+                boundary_scan_bypass <= '0;
+            end else begin
+                if (jclk_rising_i) begin
+                    boundary_scan_bypass <= boundary_scan_tdo;
+                end
+            end
+        end
+
         always_comb begin : BSR_OUT_MUX
             case (jtag_config_q[2:1])
                 External:            boundary_scan_tdi = boundary_scan_io_west_td[FABRIC_NUM_IO_WEST];
                 Internal:            boundary_scan_tdi = boundary_scan_obi_periph_out_td[34];
                 (External|Internal): boundary_scan_tdi = boundary_scan_obi_periph_out_td[34];
-                default:             boundary_scan_tdi = boundary_scan_tdo;
+                default:             boundary_scan_tdi = boundary_scan_bypass;
             endcase
         end
     end
