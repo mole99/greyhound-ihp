@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // IO cell in accordance to IEEE1149.1 Figure 11-31, adjusted for non gated clk and tap device used here
-module fpga_boundary_cell_output (
+module fpga_boundary_cell_output #(
+    parameter int unsigned Length = 1
+) (
     input  logic clk_i,
     input  logic jclk_rising_i,
     input  logic jclk_falling_i,
@@ -13,7 +15,7 @@ module fpga_boundary_cell_output (
     input  logic shift_bsr_select_i,
     input  logic update_bsr_select_i,
     // System logic connection
-    input  logic output_data_i,
+    input  logic [Length-1:0] output_data_i,
     // Mode configuration
     input  logic mode1_i,
     input  logic highZ_i,
@@ -21,15 +23,17 @@ module fpga_boundary_cell_output (
     input  logic td_i,
     output logic td_o,
     // System pin connection
-    output logic pin_o
+    output logic [Length-1:0] pin_o
 );
-    logic tdo_d, tdo_q;
-    logic output_data_q, pino_d;
+    logic [Length-1:0] tdo_d, tdo_q;
+    logic [Length-1:0] output_data_q, pino_d;
 
     assign pino_d = mode1_i ? output_data_q : output_data_i;
-    assign pin_o  = highZ_i ? 1'b0 : pino_d;
-    assign tdo_d  = shift_bsr_select_i ? td_i : output_data_i;
-    assign td_o   = tdo_q;
+    assign pin_o  = highZ_i ? '0 : pino_d;
+    assign td_o   = tdo_q[Length-1];
+
+    if (Length > 1) assign tdo_d = shift_bsr_select_i ? {tdo_q[Length-2:0], td_i} : output_data_i;
+    else            assign tdo_d = shift_bsr_select_i ? td_i : output_data_i;
 
     // Boundary regs
     always_ff @(posedge clk_i) begin

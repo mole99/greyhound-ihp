@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // IO cell in accordance to IEEE1149.1 Figure 11-15, adjusted for non gated clk and tap device used here
-module fpga_boundary_cell_input (
+module fpga_boundary_cell_input #(
+    parameter int unsigned Length = 1
+) (
     input  logic clk_i,
     input  logic jclk_rising_i,
     input  logic jclk_falling_i,
@@ -13,21 +15,23 @@ module fpga_boundary_cell_input (
     input  logic shift_bsr_select_i,
     input  logic update_bsr_select_i,
     // System logic connection
-    output logic input_data_o,
+    output logic [Length-1:0] input_data_o,
     // Mode configuration
     input  logic mode2_i,
     // Daisy chain connection
     input  logic td_i,
     output logic td_o,
     // System pin connection
-    input  logic pin_i
+    input  logic [Length-1:0] pin_i
 );
-    logic tdo_d, tdo_q;
-    logic input_data_q;
+    logic [Length-1:0] tdo_d, tdo_q;
+    logic [Length-1:0] input_data_q;
 
     assign input_data_o = mode2_i ? input_data_q : pin_i;
-    assign tdo_d        = shift_bsr_select_i ? td_i : input_data_o;
-    assign td_o         = tdo_q;
+    assign td_o         = tdo_q[Length-1];
+
+    if (Length > 1) assign tdo_d = shift_bsr_select_i ? {tdo_q[Length-2:0], td_i} : input_data_o;
+    else            assign tdo_d = shift_bsr_select_i ? td_i : input_data_o;
 
     // Boundary regs
     always_ff @(posedge clk_i) begin
