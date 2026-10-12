@@ -168,6 +168,16 @@ testcases = {
         'jtag': True,
     },
 
+    "jtag_single_step": {
+        'flash0_slot0': '',
+        'flash0_slot1': '',
+        'flash1_slot0': '../../../user_designs/designs/classic/single_stepping/single_stepping.hex',
+        'flash1_slot1': '',
+        'connect_flash1': False,
+        'dump_waveforms': True,
+        'jtag': True,
+    },
+
     "jtag_isc":  {
         'flash0_slot0': '',
         'flash0_slot1': '',
@@ -754,6 +764,7 @@ async def write_bitstream_jtag(filename, jtag):
 @cocotb.test(skip=testcase!="jtag_enable_cpu")
 async def test_jtag_enable_cpu(dut):
     """Permanently enable jtag interface from cpu"""
+    top = getattr(dut, hdl_toplevel)
     # Setup SPI
     spi_bus = SpiBus.from_prefix(dut, "io_fpga", bus_separator="_", sclk_name="sclk_PAD", cs_name="cs_n_PAD", mosi_name='mosi_PAD', miso_name='miso_PAD')
 
@@ -798,8 +809,7 @@ async def test_jtag_enable_cpu(dut):
     jtag_signals:dict = {"tck" :"io_fpga_sclk_PAD",
                          "tms" :"io_fpga_cs_n_PAD",
                          "tdi" :"io_fpga_mosi_PAD",
-                         "tdo" :"io_fpga_miso_PAD",
-                         "trst":"io_fpga_mode_PAD"}
+                         "tdo" :"io_fpga_miso_PAD"}
 
     bus = JTAGBus(dut, signals=jtag_signals)
     jtag = JTAGDriver(bus, period=200)
@@ -816,9 +826,12 @@ async def test_jtag_enable_cpu(dut):
     jtag.devices[0].idle_delay = 0
     jtag.devices[1].idle_delay = 0
 
+    await jtag.write("ISC_ENABLE", 0x1, device=1)
     await write_bitstream_jtag('../../../user_designs/designs/classic/all_zeros/all_zeros.bit', jtag)
+    await jtag.write("ISC_DISABLE", 0x1, device=1)
+    await jtag.write("ISC_NOOP", 0x1, device=1)
+    await jtag.write("ISC_NOOP", 0x1, device=1)
 
-    await ClockCycles(dut.io_clock_PAD, 10)
     assert(dut.io_config_busy_PAD.value == 0)
     assert(dut.io_gpio_PAD.value == 0x00000000)
 
@@ -831,6 +844,7 @@ async def test_jtag_enable_cpu(dut):
         print("Returned %x" % (jtag.ret_val))
         assert (jtag.ret_val == 0x0)
     else:
+        await ClockCycles(dut.io_clock_PAD, 10)
         assert(top.i_greyhound_ihp_core.en_jtag_receiver.value == 0)
 
     await ClockCycles(dut.io_clock_PAD, 100)
@@ -1231,6 +1245,48 @@ async def test_jtag_intest(dut):
 
         await jtag.write("ISC_ENABLE", 0x1, device=1)
         await jtag.reset_fsm()
+
+    await ClockCycles(dut.io_clock_PAD, 10)
+
+@cocotb.test(skip=testcase!="jtag_single_step")
+async def test_jtag_single_step(dut):
+    """JTAG single stepping eFPGA"""
+    top = getattr(dut, hdl_toplevel)
+    dut.io_fetch_enable_PAD.value = 0
+    
+    (jtag, bsr_enabled) = await setup_for_jtag(dut, 0)
+
+    if not bsr_enabled:
+        return
+
+    await jtag.write("JTAG_CONFIG", (JTAG_CONFIG_BSR_EXTERNAL<<1)|1, device=1)
+    set_jtag_bsr_length(jtag, JTAG_CONFIG_BSR_EXTERNAL)
+
+    # Upload the eFPGA image
+    # TODO ../../../user_designs/designs/classic/single_stepping/single_stepping.hex
+
+    await jtag.write("ISC_ENABLE", 0x1, device=1)
+    await write_bitstream_jtag('../../../user_designs/designs/classic/single_stepping/single_stepping.bit', jtag)
+    await jtag.write("ISC_DISABLE", 0x1, device=1)
+    await jtag.write("ISC_NOOP", 0x1, device=1)
+    await jtag.write("ISC_NOOP", 0x1, device=1)
+
+    # TODO Single Step IOs
+    await jtag.write("INTEST", write_val, device=1)
+    assert(jtag.ret_val == ret_val[2])
+    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+
+    await jtag.write("INTEST", write_val, device=1)
+    assert(jtag.ret_val == ret_val[2])
+    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+
+    await jtag.write("INTEST", write_val, device=1)
+    assert(jtag.ret_val == ret_val[2])
+    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+
+    await jtag.write("INTEST", write_val, device=1)
+    assert(jtag.ret_val == ret_val[2])
+    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
 
     await ClockCycles(dut.io_clock_PAD, 10)
 

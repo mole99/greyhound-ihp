@@ -118,75 +118,23 @@ set_false_path -setup -hold -from [get_ports {io_ser_rx_PAD}]
 set_false_path -setup -hold -through [get_ports {io_gpio_PAD[*]}]
 
 # SPI/JTAG synchronizer interface
-proc false_path_to_first_ff {port qnet_name} {
-    puts "Find FF/D $port -> $qnet_name."
-    set qnet [get_nets -quiet $qnet_name]
+source librelane/constraint_helpers.tcl
 
-    if {[llength $qnet] != 1} {
-        puts "ERROR: Multiple Q nets."
-        return false
-    }
+set max_delay [expr {$::env(CLOCK_PERIOD) / 2.0}]
+set min_delay [expr {-$::env(CLOCK_UNCERTAINTY_CONSTRAINT)}]
 
-    set qnet [lindex $qnet 0]
-    set qpins [get_pins -of_objects $qnet]
+set select_dpin [getCDCDPinFromQNet {io_fpga_cs_n_PAD} {i_greyhound_ihp_core.controller_io_interface.select_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_cs_n_PAD}] -to $select_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_cs_n_PAD}] -to $select_dpin -ignore_clock_latency
 
-    if {[llength $qpins] == 0} {
-        puts "ERROR: No pins found on Q net: $qnet_name"
-        return false
-    }
+set c_clk_dpin [getCDCDPinFromQNet {io_fpga_sclk_PAD} {i_greyhound_ihp_core.controller_io_interface.c_clk_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_sclk_PAD}] -to $c_clk_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_sclk_PAD}] -to $c_clk_dpin -ignore_clock_latency
 
-    set ff_cell ""
-    set qpin ""
+set pico_dpin [getCDCDPinFromQNet {io_fpga_mosi_PAD} {i_greyhound_ihp_core.controller_io_interface.pico_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_mosi_PAD}] -to $pico_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_mosi_PAD}] -to $pico_dpin -ignore_clock_latency
 
-    foreach qp $qpins {
-        set cell [get_cells -of_objects $qp]
-
-        if {[llength $cell] != 1} {
-            continue
-        }
-
-        set c [lindex $cell 0]
-        set pin_name [get_property $qp name]
-        set ref_name [get_property $c ref_name]
-
-        # Only Q pins can be the FF driver.
-        if {$pin_name ne "Q"} {
-            continue
-        }
-
-        if {$ref_name ne "sg13g2_dfrbpq_1"} {
-            puts "ERROR: Q net is driven by non sg13g2_dfrbpq_1 cell."
-
-            return false
-        }
-
-        set ff_cell $c
-        set qpin $qp
-    }
-
-    if {$ff_cell eq ""} {
-        puts "ERROR: No FF for Q net found."
-        return false
-    }
-
-    set ff_name [get_property $ff_cell name]
-    set dpins [get_pins -of_objects $ff_cell -filter {name == D}]
-    set dpin [lindex $dpins 0]
-    set dnets [get_nets -of_objects $dpin]
-    set dnet [lindex $dnets 0]
-    set dnet_name [get_property $dnet name]
-    puts "  CDC: $port -> ... -> $dnet_name -> $ff_name/D"
-
-    set max_delay [expr {$::env(CLOCK_PERIOD) / 2.0}]
-    set min_delay [expr {-$::env(CLOCK_UNCERTAINTY_CONSTRAINT)}]
-
-    set_max_delay $max_delay -from [get_ports $port] -to $dpin -ignore_clock_latency
-    set_min_delay $min_delay -from [get_ports $port] -to $dpin -ignore_clock_latency
-
-    return true
-}
-
-false_path_to_first_ff {io_fpga_cs_n_PAD} {i_greyhound_ihp_core.controller_io_interface.select_d[0]}
-false_path_to_first_ff {io_fpga_sclk_PAD} {i_greyhound_ihp_core.controller_io_interface.c_clk_d[0]}
-false_path_to_first_ff {io_fpga_mosi_PAD} {i_greyhound_ihp_core.controller_io_interface.pico_d[0]}
-false_path_to_first_ff {io_fpga_miso_PAD} {i_greyhound_ihp_core.fabric_spi_controller/shift_register[0]}
+set shift_dpin [getCDCDPinFromQNet {io_fpga_miso_PAD} {i_greyhound_ihp_core.fabric_spi_controller/shift_register[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_miso_PAD}] -to $shift_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_miso_PAD}] -to $shift_dpin -ignore_clock_latency
