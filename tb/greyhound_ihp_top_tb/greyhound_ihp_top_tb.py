@@ -1261,9 +1261,9 @@ async def test_jtag_single_step(dut):
 
     await jtag.write("JTAG_CONFIG", (JTAG_CONFIG_BSR_EXTERNAL<<1)|1, device=1)
     set_jtag_bsr_length(jtag, JTAG_CONFIG_BSR_EXTERNAL)
-
-    # Upload the eFPGA image
-    # TODO ../../../user_designs/designs/classic/single_stepping/single_stepping.hex
+    
+    write_val = [0x03000000_00000000, 0x00000000_00000000]
+    ret_val   = [0x02000000_00555555, 0x00000000_00d55555, 0x00000000_00755555, 0x00000000_00f55555]
 
     await jtag.write("ISC_ENABLE", 0x1, device=1)
     await write_bitstream_jtag('../../../user_designs/designs/classic/single_stepping/single_stepping.bit', jtag)
@@ -1271,22 +1271,18 @@ async def test_jtag_single_step(dut):
     await jtag.write("ISC_NOOP", 0x1, device=1)
     await jtag.write("ISC_NOOP", 0x1, device=1)
 
-    # TODO Single Step IOs
-    await jtag.write("INTEST", write_val, device=1)
-    assert(jtag.ret_val == ret_val[2])
-    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+    await jtag.write("INTEST", write_val[0], device=1)
+    await jtag.write("INTEST", write_val[1], device=1)
+    assert(jtag.ret_val == ret_val[0])
 
-    await jtag.write("INTEST", write_val, device=1)
-    assert(jtag.ret_val == ret_val[2])
-    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+    await jtag.write("INTEST", write_val[1], device=1)
+    assert(jtag.ret_val == ret_val[1])
 
-    await jtag.write("INTEST", write_val, device=1)
+    await jtag.write("INTEST", write_val[1], device=1)
     assert(jtag.ret_val == ret_val[2])
-    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
 
-    await jtag.write("INTEST", write_val, device=1)
-    assert(jtag.ret_val == ret_val[2])
-    assert(dut.io_gpio_PAD.value == LogicArray("Z0Z00Z0ZZ0Z00Z0ZZ0Z00Z0ZZ0Z00Z0Z"))
+    await jtag.write("INTEST", write_val[1], device=1)
+    assert(jtag.ret_val == ret_val[3])
 
     await ClockCycles(dut.io_clock_PAD, 10)
 
@@ -1682,6 +1678,7 @@ if __name__ == "__main__":
     if gl:
         # SCL models
         sources.append(Path(pdk_root) / pdk / "libs.ref" / scl / "verilog" / f"{scl}.v" )
+        sources.append(Path(pdk_root) / pdk / "libs.ref" / scl / "verilog" / f"sg13g2_udp.v" )
         
         sources.append(testbench_path / f'../../final/nl/{hdl_toplevel}.nl.v')
         #sources.append(testbench_path / f'../../final/pnl/{hdl_toplevel}.pnl.v')

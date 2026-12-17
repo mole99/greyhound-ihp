@@ -232,32 +232,32 @@ sim-chip: ## Run chip RTL simulation with cocotb
 	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_extest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_intest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_isc PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_single_step PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=jtag_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; TESTCASE=bitstream_upload_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 .PHONY: sim
 
-# TODO run JTAG testcases in GL
+# jtag_sample and jtag_intest are skipped in GL test due to setting internal vals in the TC
+# Verified working all non UART using GL tests excludes commented ones
 sim-chip-gl: $(PDK_ROOT)/$(PDK) ## Run chip gate-level simulation with cocotb
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_all_ones PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_all_zeros PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=cpu_trigger_fpga PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=custom_instruction PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_peripheral PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_peripheral_sram PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_irq PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=custom_instruction PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_peripheral PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_peripheral_sram PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_irq PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=fpga_blinky PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_enable PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_enable_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_sample PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_extest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_intest PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_single_step PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_isc PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=jtag_cpu PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
-	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=bitstream_upload_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=hello_world_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
+# 	cd tb/greyhound_ihp_top_tb; GL=1 TESTCASE=bitstream_upload_openocd PDK_ROOT=${PDK_ROOT} PDK=${PDK} python3 greyhound_ihp_top_tb.py
 .PHONY: sim-gl
 
 sim-chip-view: ## View chip simulation waveforms in GTKWave

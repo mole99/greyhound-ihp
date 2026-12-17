@@ -50,14 +50,14 @@ module fabric_config #(
     
     logic clk_gated;
     
-    (* keep, dont_touch *)
-    sg13g2_lgcp_1 clk_gate (
-      .CLK      (clk_i),
-      .GATE     (1'b1),
-      .GCLK     (clk_gated)
-    );
+    // (* keep, dont_touch *) // gated in fpga_dm
+    // sg13g2_lgcp_1 clk_gate (
+    //   .CLK      (clk_i),
+    //   .GATE     (1'b1),
+    //   .GCLK     (clk_gated)
+    // );
     
-    //assign clk_gated = clk_i;
+    assign clk_gated = clk_i;
 
     // Configuration signals
     logic  [$clog2(NumColumns)-1:0] column_select;

@@ -190,5 +190,5 @@ package soc_pkg;
     } supported_bsr_e;
 
     // Enable BSR for eFPGA
-    localparam logic EnableBSR = 1;
+    localparam logic EnableBSR = 0;
 endpackage

@@ -257,7 +257,7 @@ module greyhound_ihp_core (
     );
 
     fabric_spi_receiver fabric_spi_receiver (
-        .clk_i  (clk),
+        .clk_i  (clk_i),
         .rst_ni (rst_n_sync),
         
         // Bitstream data
@@ -376,7 +376,7 @@ module greyhound_ihp_core (
         .SLOT_OFFSET_WORDS      (32'h2000),
         .NUM_SLOTS              (16)
     ) fabric_spi_controller (
-        .clk_i  (clk),
+        .clk_i  (clk_i),
         .rst_ni (rst_n_sync),
         
         // Start reading data at selected slot
@@ -566,7 +566,7 @@ module greyhound_ihp_core (
         `endif
 
         // Clock and reset
-        .clk_i          ( clk  ),
+        .clk_i          ( clk_i ),
         .rst_ni         ( rst_n_sync ),
 
         // Interrupt requests from fabric
@@ -681,7 +681,7 @@ module greyhound_ihp_core (
     end
 
     RM_IHPSG13_1P_1024x32_c2_bm_bist i_soc_sram0 (
-        .A_CLK      (clk),
+        .A_CLK      (clk_i),
         .A_MEN      (bank_req && sram_enable == 1'd0),
         .A_WEN      (bank_we),
         .A_REN      (!bank_we),
@@ -701,7 +701,7 @@ module greyhound_ihp_core (
         .A_BIST_BM      ('0)
     );
     RM_IHPSG13_1P_1024x32_c2_bm_bist i_soc_sram1 (
-        .A_CLK      (clk),
+        .A_CLK      (clk_i),
         .A_MEN      (bank_req && sram_enable == 1'd1),
         .A_WEN      (bank_we),
         .A_REN      (!bank_we),

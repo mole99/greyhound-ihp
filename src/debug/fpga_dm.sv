@@ -98,8 +98,10 @@ module fpga_dm import soc_pkg::*; #(
 
     logic clk_enable;
 
+    // Gate clk for the fabric
     if (EnableBSR) begin
         // Gate the input clock with the enable signal to create an intest clk
+        (* keep, dont_touch *)
         sg13g2_lgcp_1 i_clk_gate (
             .CLK      ( clk_i      ),
             .GATE     ( clk_enable ),
@@ -107,7 +109,12 @@ module fpga_dm import soc_pkg::*; #(
         );
     end
     else begin
-        assign clk_o = clk_i;
+        (* keep, dont_touch *)
+        sg13g2_lgcp_1 i_clk_gate (
+            .CLK      ( clk_i ),
+            .GATE     ( 1'b1  ),
+            .GCLK     ( clk_o )
+        );
     end
 
     // JTAG config select bsr & enable jtag interface

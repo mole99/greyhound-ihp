@@ -200,7 +200,7 @@ Approximate times for configuration from simulation:
 - CPU configures FPGA @50MHz: ~13.3ms
 - Fabric config controller @50MHz: ~5ms
 - Fabric config peripheral @10Mhz: ~22.5ms
-- Fabric config jtag @10MHz: ~22.5ms
+- Fabric config jtag @5MHz: ~45ms
 
 ## JTAG
 Greyhound implements two JTAG TAPs, one for the CPU and one for the fabric. As the amount of pins is limited by the packaging the JTAG interface shares its pins with the fabric configuration pins. For this to work the `fpga_mode` pin has to be pulled low for at least 5 clk cycles on power up. Otherwise the internal OBI bus may stall.
