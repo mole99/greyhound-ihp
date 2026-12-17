@@ -48,6 +48,7 @@
             {
               cocotbext-spi = callPythonPackage ./nix/cocotbext-spi.nix { };
               librelane-plugin-greyhound = callPythonPackage ./default.nix { };
+              cocotbext-jtag = callPythonPackage ./nix/cocotbext-jtag.nix { };
             }
           ))
           ];
@@ -95,6 +96,9 @@
               # Verification
               cocotb
               cocotbext-spi
+              cocotb-bus
+              cocotbext-jtag
+              standard-telnetlib
               pytest
               
               # For logo generation

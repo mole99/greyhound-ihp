@@ -68,16 +68,22 @@ set_output_delay $output_delay_value -clock $clocks $clk_core_output_ports
 # Bidirectional pads
 set clk_core_inout_ports [get_ports { 
 	io_flash_io_PAD[*]
-	io_fpga_sclk_PAD
-	io_fpga_cs_n_PAD
-	io_fpga_mosi_PAD
-	io_fpga_miso_PAD
 	io_gpio_PAD[*]
-}] 
+}]
 
 set_input_delay -min 0 -clock $clocks $clk_core_inout_ports
 set_input_delay -max $input_delay_value -clock $clocks $clk_core_inout_ports
 set_output_delay $output_delay_value -clock $clocks $clk_core_inout_ports
+
+# Bidirectional SPI synchronized pads (Input is async until synchronizer)
+set spi_jtag_inout_ports [get_ports { 
+	io_fpga_sclk_PAD
+	io_fpga_cs_n_PAD
+	io_fpga_mosi_PAD
+	io_fpga_miso_PAD
+}]
+
+set_output_delay $output_delay_value -clock $clocks $spi_jtag_inout_ports
 
 # Output load
 set cap_load [expr $::env(OUTPUT_CAP_LOAD) / 1000.0]
@@ -110,3 +116,25 @@ set_false_path -setup -hold -from [get_ports {io_fetch_enable_PAD}]
 set_false_path -setup -hold -from [get_ports {io_ser_rx_PAD}]
 
 set_false_path -setup -hold -through [get_ports {io_gpio_PAD[*]}]
+
+# SPI/JTAG synchronizer interface
+source librelane/constraint_helpers.tcl
+
+set max_delay [expr {$::env(CLOCK_PERIOD) / 2.0}]
+set min_delay [expr {-$::env(CLOCK_UNCERTAINTY_CONSTRAINT)}]
+
+set select_dpin [getCDCDPinFromQNet {io_fpga_cs_n_PAD} {i_greyhound_ihp_core.controller_io_interface.select_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_cs_n_PAD}] -to $select_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_cs_n_PAD}] -to $select_dpin -ignore_clock_latency
+
+set c_clk_dpin [getCDCDPinFromQNet {io_fpga_sclk_PAD} {i_greyhound_ihp_core.controller_io_interface.c_clk_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_sclk_PAD}] -to $c_clk_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_sclk_PAD}] -to $c_clk_dpin -ignore_clock_latency
+
+set pico_dpin [getCDCDPinFromQNet {io_fpga_mosi_PAD} {i_greyhound_ihp_core.controller_io_interface.pico_d[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_mosi_PAD}] -to $pico_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_mosi_PAD}] -to $pico_dpin -ignore_clock_latency
+
+set shift_dpin [getCDCDPinFromQNet {io_fpga_miso_PAD} {i_greyhound_ihp_core.fabric_spi_controller/shift_register[0]}]
+set_max_delay $max_delay -from [get_ports {io_fpga_miso_PAD}] -to $shift_dpin -ignore_clock_latency
+set_min_delay $min_delay -from [get_ports {io_fpga_miso_PAD}] -to $shift_dpin -ignore_clock_latency

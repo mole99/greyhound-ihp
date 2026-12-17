@@ -41,7 +41,7 @@ module fabric_spi_controller #(
 
     localparam READ_CMD = 8'h03;
     
-    logic [31:0] shift_register;
+    (* async_reg = "true" *) logic [31:0] shift_register; // miso will be connected through async logic till it is here
     logic [4:0] shift_cnt;
     logic [21:0] address_counter_words;
     

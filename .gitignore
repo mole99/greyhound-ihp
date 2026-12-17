@@ -9,6 +9,7 @@ runs/
 *.elf
 *.bin
 *.hex
+*.vpi
 
 extract_script.tcl
 extraction/
@@ -29,3 +30,7 @@ macro/
 # Slang-converted sources
 greyhound_ihp_top_slang.sv
 greyhound_soc_slang.sv
+
+# Build prerequisits once
+build_tiles.lock
+build_fabric.lock
