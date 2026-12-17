@@ -559,6 +559,8 @@ async def test_fpga_peripheral_sram(dut):
 @cocotb.test(skip=testcase!="fpga_irq")
 async def test_fpga_irq(dut):
     """Run the wait_for_irq program"""
+    # Setup UART
+    uart_sink = UartSink(dut.io_ser_tx_PAD, baud=115200, bits=8)
 
     # Static setup
     dut.io_fetch_enable_PAD.value = 1
@@ -582,8 +584,12 @@ async def test_fpga_irq(dut):
     
     print("Core has woken up!")
     
-    #await ClockCycles(dut.io_clock_PAD, 10)
-    
+    read_data = await uart_sink.read(len(b'Upload!\n'))
+    assert(read_data == b'Upload!\n')
+
+    read_data = await uart_sink.read(len(b'Interrupt!\n'))
+    assert(read_data == b'Interrupt!\n')
+
     assert(dut.io_gpio_PAD.value == 0xCAFECAFE)
 
 @cocotb.test(skip=testcase!="fpga_blinky")

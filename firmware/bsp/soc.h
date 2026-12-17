@@ -16,6 +16,7 @@
 #define REG_TRIGGER_SLOT        (volatile int*)(FABRIC_CONFIG_BASE + 12)
 #define REG_JTAG_USERCODE       (volatile int*)(FABRIC_CONFIG_BASE + 16)
 #define REG_JTAG_CONFIG         (volatile int*)(FABRIC_CONFIG_BASE + 20)
+#define REG_FABRIC_CONFIG_ACK   (volatile int*)(FABRIC_CONFIG_BASE + 24)
 
 #define FABRIC_BASE      0x50000000
 

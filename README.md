@@ -109,6 +109,7 @@ The `FABRIC_CONFIG` peripheral can be accessed by the CPU to configure the FPGA 
 | 0xC    | `REG_TRIGGER_SLOT`       | [W] Trigger a reconfiguration by writing the slot to this register (0-15).                                     |
 | 0x10   | `REG_JTAG_USERCODE`      | [R] Read the USERCODE from the last uploaded bitstream.                                                        |
 | 0x14   | `REG_JTAG_CONFIG`        | [RW] Read/Write the JTAG interface configuration, can turn off the fabric IOs (0-3).                           |
+| 0x18   | `REG_FABRIC_CONFIG_ACK`  | [W] Write only. Write 1 to acknowledge the cionfiguration finished interrupt.                                        |
 
 ## Fabric Peripheral
 

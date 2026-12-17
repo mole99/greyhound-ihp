@@ -341,10 +341,15 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     // Debug request
     logic debug_req;
 
+    // Fabric IRQ handler
+    logic fabric_config_ack_q, fabric_configured_irq;
+
+    assign fabric_configured_irq = fabric_configured_i & !fabric_config_ack_q;
+
     // Interrupt sources
     logic [31:0] irq;
     logic uart0_irq;
-    assign irq = {11'b0, uart0_irq, fabric_irq_i, 16'b0};
+    assign irq = {10'b0, fabric_configured_irq, uart0_irq, fabric_irq_i, 16'b0};
 
     cv32e40x_core
     #(
@@ -863,6 +868,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
     // Allow JTAG USERCODE read and config from core
     localparam REG_JTAG_USERCODE        = 5'd16;
     localparam REG_JTAG_CONFIG          = 5'd20;
+    localparam REG_FABRIC_CONFIG_ACK    = 5'd24;
 
     `ifdef DEBUG
     logic [  32-1:0] debug_fabric_config_req;
@@ -904,6 +910,7 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
             warmboot_slot_o   <= '0;
             jtag_config_valid_o <= '0;
             jtag_config_o       <= '0;
+            fabric_config_ack_q <= '0;
             
             fabric_config_obi_rsp.rvalid <= 1'b0;
             fabric_config_obi_rsp.r.rdata <= '0;
@@ -914,6 +921,8 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
             warmboot_boot_o <= 1'b0;
             jtag_config_valid_o <= 1'b0;
             
+            if (!fabric_configured_i) fabric_config_ack_q <= '0;
+
             if (fabric_config_obi_req.req) begin
             
                 fabric_config_obi_rsp.rvalid <= 1'b1;
@@ -940,6 +949,10 @@ module greyhound_soc import cv32e40x_pkg::*, soc_pkg::*;
                         if (fabric_config_obi_req.a.be[0]) jtag_config_o <= fabric_config_obi_req.a.wdata[2:0];
 
                         jtag_config_valid_o <= 1'b1;
+                    end
+
+                    if (fabric_config_obi_req.a.addr[4:0] == REG_FABRIC_CONFIG_ACK) begin
+                        if (fabric_config_obi_req.a.be[0]) fabric_config_ack_q <= fabric_config_obi_req.a.wdata[0];
                     end
                 // Read
                 end else begin
